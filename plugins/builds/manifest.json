@@ -1,0 +1,17 @@
+{
+  "id": "example.builds",
+  "name": "Builds",
+  "apiVersion": 1,
+  "description": "Read the Nix builds that run on the builder. The page has no cancel and no log body.",
+  "host": {
+    "commands": [
+      {
+        "id": "hosted",
+        "program": "hosted-agents-client",
+        "args": [],
+        "maxInputBytes": 8192,
+        "maxOutputBytes": 1048576
+      }
+    ]
+  }
+}

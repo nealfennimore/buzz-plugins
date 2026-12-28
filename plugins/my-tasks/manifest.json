@@ -1,0 +1,17 @@
+{
+  "id": "example.my-tasks",
+  "name": "My Tasks",
+  "apiVersion": 1,
+  "description": "See ledger tasks that wait on you or that list you as the assignee. Set a task status after you confirm it.",
+  "host": {
+    "commands": [
+      {
+        "id": "hosted",
+        "program": "hosted-agents-client",
+        "args": [],
+        "maxInputBytes": 8192,
+        "maxOutputBytes": 1048576
+      }
+    ]
+  }
+}

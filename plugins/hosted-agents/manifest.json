@@ -1,0 +1,17 @@
+{
+  "id": "example.hosted-agents",
+  "name": "agent-host agents",
+  "apiVersion": 1,
+  "description": "Run hosted agents on a remote host. Each agent uses one of the setups of that host.",
+  "host": {
+    "commands": [
+      {
+        "id": "hosted",
+        "program": "hosted-agents-client",
+        "args": [],
+        "maxInputBytes": 8192,
+        "maxOutputBytes": 1048576
+      }
+    ]
+  }
+}

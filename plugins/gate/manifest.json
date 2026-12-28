@@ -1,0 +1,17 @@
+{
+  "id": "example.gate",
+  "name": "Gate",
+  "apiVersion": 1,
+  "description": "Read the merge gate.",
+  "host": {
+    "commands": [
+      {
+        "id": "hosted",
+        "program": "hosted-agents-client",
+        "args": [],
+        "maxInputBytes": 8192,
+        "maxOutputBytes": 1048576
+      }
+    ]
+  }
+}

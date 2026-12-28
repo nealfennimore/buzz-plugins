@@ -1,0 +1,19 @@
+{
+  "id": "example.gomodel-dictation",
+  "name": "GoModel dictation",
+  "apiVersion": 1,
+  "description": "Record speech and insert its transcript into the Buzz draft.",
+  "host": {
+    "networkOrigins": [
+      "https://gateway.example.org"
+    ],
+    "commands": [
+      {
+        "id": "key",
+        "program": "gateway-dictation-key",
+        "args": [],
+        "maxOutputBytes": 1024
+      }
+    ]
+  }
+}

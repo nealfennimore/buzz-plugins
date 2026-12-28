@@ -1,0 +1,17 @@
+{
+  "id": "example.deployments",
+  "name": "Deployments",
+  "apiVersion": 1,
+  "description": "Read the deployments of the deployment pipeline. The page has no request, cancel, logs or consent.",
+  "host": {
+    "commands": [
+      {
+        "id": "hosted",
+        "program": "hosted-agents-client",
+        "args": [],
+        "maxInputBytes": 8192,
+        "maxOutputBytes": 1048576
+      }
+    ]
+  }
+}

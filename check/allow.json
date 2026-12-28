@@ -1,0 +1,24 @@
+{
+  "keys": [
+    "1b2bd51a4822a38a0d15ac6acda0ddd98d1277c9fc9e88cfd7f2c739007a1f01"
+  ],
+  "uuids": [
+    "11111111-2222-4333-8444-555555555555",
+    "1a2b3c4d-2222-4333-8444-5a6b7c8d9e0f"
+  ],
+  "hosts": [
+    "www.w3.org",
+    "github.com"
+  ],
+  "emails": [
+    "noreply@anthropic.com"
+  ],
+  "inputs": [
+    "github:NixOS/nixpkgs"
+  ],
+  "lines": {
+    "LICENSE": "c20eb52ab98c0ac79eae862d8b54aaf9388626367adce5fc19c2e3c4c469facb",
+    "README.md": "0a5c6ac7c4b5c384ff2c7a0913620ce422ff3a7c56ba9d2acd05102f9c9216de"
+  },
+  "identity": "93e8fca6c6a028a1491f29d3ebcf8ba3e1296b9e522b0e5cc06861eb4ac29d35"
+}

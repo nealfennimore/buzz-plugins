@@ -1,0 +1,25 @@
+{
+  "id": "example.gomodel-read-aloud",
+  "name": "GoModel read aloud",
+  "apiVersion": 1,
+  "description": "Read Buzz messages aloud with GoModel, and read new mentions of the operator automatically.",
+  "host": {
+    "processes": [
+      {
+        "id": "speak",
+        "program": "gateway-speak"
+      }
+    ],
+    "commands": [
+      {
+        "id": "key",
+        "program": "gateway-key",
+        "args": [],
+        "maxOutputBytes": 1024
+      }
+    ],
+    "networkOrigins": [
+      "https://gateway.example.org"
+    ]
+  }
+}

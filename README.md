@@ -1,0 +1,166 @@
+# Buzz plugins
+
+Nine plugins for Buzz Desktop 1.0.5 (plugin API version 1).
+
+The `gomodel` plugins need a [GoModel](https://github.com/ENTERPILOT/GoModel) gateway.
+
+Some of these plugins need services that this repository does not contain and that are not public. The table states this for each plugin. Without its service, such a plugin shows only an error.
+
+| Plugin | What it does | Service that it needs | Can you use it? |
+|---|---|---|---|
+| `gomodel-decisions` | Answers the decisions of Buzz with a decision model | A GoModel gateway with the endpoint `/v1/systemone` | Yes, with your own gateway |
+| `gomodel-dictation` | Records speech and inserts the transcript into the draft | A GoModel gateway with the endpoint `/v1/audio/transcriptions` | Yes, with your own gateway |
+| `gomodel-read-aloud` | Reads messages aloud, and reads new mentions of the operator automatically | A GoModel gateway and a speech command | Yes, but you must write the speech command |
+| `hosted-agents` | Runs agents on a remote host as hosted agents, and shows their attention queues | The hosted API | No, the API is not public |
+| `builds` | Shows the Nix builds that run on a builder | The hosted API, view `builds` | No, the API is not public |
+| `deployments` | Shows the deployments of a deployment pipeline | The hosted API, view `deployments` | No, the API is not public |
+| `gate` | Shows the pull requests in a merge gate | The hosted API, views `ledgers` and `gate` | No, the API is not public |
+| `ledger` | Shows a task ledger, and sets the status of a task | The hosted API, views `ledgers` and `ledger` | No, the API is not public |
+| `my-tasks` | Shows the ledger tasks that wait on you or that you own | The hosted API, views `ledgers` and `ledger` | No, the API is not public |
+
+The six plugins with "No" are here as examples. [The hosted API](#the-hosted-api) gives the contract if you want to write your own service.
+
+## Install a plugin
+
+Buzz has no storage for the settings of a plugin. A script thus writes your settings into the plugin files before you install them. The script needs Node.js 24.
+
+1. Copy `settings.example.json` to a file outside this repository.
+2. Change the values in your file. [Settings](#settings) explains each one.
+3. Run the script with the names of the plugins that you want:
+
+   ```sh
+   node render.mjs --settings my-settings.json --out rendered gomodel-decisions gomodel-dictation
+   ```
+
+4. In Buzz Desktop, open **Settings → Plugins → Manage plugins**.
+5. Select **Add**, then **Browse** under **Add from folder**.
+6. Select the folder of one plugin in `rendered`.
+7. Review the host access, then select **Install plugin**.
+
+If a setting is absent, the script lists it and writes no file. If you install a plugin from `plugins/` without the script, it shows the names of its missing settings. It then runs no command and sends no request.
+
+Do not select a folder that is a symbolic link. Buzz refuses it. Buzz also records the real path of the folder, so do not select a folder in the Nix store.
+
+### With Nix
+
+```nix
+inputs.buzz-plugins.lib.render {
+  inherit pkgs;
+  settings = { namespace = "example"; /* ... */ };
+  plugins = [ "gomodel-decisions" ];
+}
+```
+
+The result has one folder for each plugin. Copy it to a permanent folder before you install a plugin from it.
+
+## Settings
+
+A plugin needs only the settings that name it.
+
+| Setting | Value | Plugins |
+|---|---|---|
+| `namespace` | The start of each plugin ID and of each `localStorage` key | All |
+| `hostedCommand` | The name of the program that calls the hosted API | The six plugins with the hosted API |
+| `hostLabel` | The name of the remote host in messages | The six plugins with the hosted API |
+| `gatewayOrigin` | The HTTPS origin of the GoModel gateway, with no path | The three `gomodel` plugins |
+| `decisionModel` | The name of the decision model on the gateway | `gomodel-decisions`, `gomodel-read-aloud` |
+| `transcriptionModel` | The name of the transcription model on the gateway | `gomodel-dictation` |
+| `gatewayKeyCommand` | The name of the program that prints the gateway key | `gomodel-decisions`, `gomodel-read-aloud` |
+| `dictationKeyCommand` | The name of the program that prints the gateway key for dictation | `gomodel-dictation` |
+| `speechCommand` | The name of the program that makes speech | `gomodel-read-aloud` |
+| `communityHost` | The host name of the relay that the hosted agents use | `hosted-agents` |
+| `agentTypeId` | The ID of the agent type, and the end of the plugin ID | `hosted-agents` |
+| `agentTypeTitle` | The title of the agent type | `hosted-agents` |
+| `operatorPubkey` | Your Nostr public key, as 64 hex characters | `gomodel-read-aloud`, `my-tasks` |
+| `operatorName` | Your name, as people write it in messages and in the ledger | `gomodel-read-aloud`, `my-tasks` |
+| `decisionField` | The field of a ledger task that is `true` if the task needs a decision from you | `my-tasks` |
+| `defaultRepository` | The repository that the page shows first | `ledger` |
+
+A key of the gateway is not a setting. Do not put a key in the settings file.
+
+## Commands on your computer
+
+Buzz starts each command from `PATH`, with a limit of five seconds for a host command.
+
+**Key command** (`gatewayKeyCommand`, `dictationKeyCommand`). It prints the gateway key and exits with code 0. If it prints nothing or fails, the plugin reports that it has no key. The dictation plugin also accepts a key in its settings card. It keeps that key in memory only.
+
+**Speech command** (`speechCommand`). Its argument is the public key of the author, or an empty string. It reads the text from standard input. It writes a WAV file as base64 to standard output, with a maximum of 2 MiB before the encoding. The exit codes are:
+
+| Code | Meaning |
+|---|---|
+| 0 | The audio is complete |
+| 10 | The gateway key is missing or invalid |
+| 11 | The gateway rejected the key |
+| 12 | The speech request failed. The plugin splits the text and tries again |
+| 13 | The request timed out |
+| 14 | The audio is larger than 2 MiB |
+| 15 | The gateway returned invalid audio |
+| 16 | The command rejected the text |
+
+## The hosted API
+
+The program in `hostedCommand` reads one JSON object from standard input: `{"op": "<operation>", "body": {}}`. It writes one JSON object to standard output. The object has `"ok": true`, or `"ok": false` with `error` and an optional HTTP `status`. The program must authenticate the operator to your service.
+
+| Operation | Used by |
+|---|---|
+| `view` with `{"name": "<view>"}`, and `repo` for the views `gate` and `ledger` | `builds`, `deployments`, `gate`, `ledger`, `my-tasks` |
+| `setups`, `provision`, `activate`, `profile`, `restart`, `remove`, `attention` | `hosted-agents` |
+
+The tests in `tests/` show the fields of each answer. `ledger` and `my-tasks` do not change a task through this API. They send a signed Nostr message from Buzz after you confirm it.
+
+## Notes for each plugin
+
+- [Read aloud](docs/read-aloud.md)
+- [Dictation](docs/dictation.md)
+
+## Development
+
+Run the tests:
+
+```sh
+node --test tests/*.test.mjs
+```
+
+Run each check, with a secret scan:
+
+```sh
+nix flake check
+```
+
+### The privacy check
+
+This repository must not contain text that identifies a person or an installation. A list of forbidden words in a public repository would itself reveal them. The check thus does the opposite: each word must be in `check/words.txt`. A name that is not public is a new word, and the check fails.
+
+The check also refuses each key, UUID, network address, home folder, host name and email address that is not reserved for examples or listed in `check/allow.json`.
+
+If the check reports a new word:
+
+1. Read the word. Make sure that it is not the name of a person, a host, a company or a private project.
+2. If it is private, remove it from your change.
+3. If it is not private, add it to `check/words.txt`. Keep the list in order.
+
+`node check/privacy.mjs --new-words` prints the new words. Read each one before you add it.
+
+No command writes the list. A person adds each word, and the change of `check/words.txt` is part of the review. The reviewer must read each added line.
+
+Before you publish commits, check each commit, its message and its author:
+
+```sh
+nix run .#check-history
+```
+
+It checks `HEAD`. To check a different branch, add `-- <branch>`.
+
+The name of the author is permitted in one line of `LICENSE` and one line of this file. `check/allow.json` has the SHA-256 of each line, so the check fails if the line changes or if the name is in another place.
+
+The author and the committer of each commit must be the one identity whose SHA-256 is `identity` in `check/allow.json`. Its name and address are not permitted in a commit message or, apart from the two lines above, in a file. If you publish your own copy with your own commits, change this value. The text of the hash is `name <address>`, with no line end.
+
+The words of older commits and of messages are in `check/history-words.txt`.
+
+If you have your own list of private terms, keep it outside this repository. Then add `--terms <file>` to either command.
+
+## License
+
+Author: Neal
+
+The license is MIT. Read [LICENSE](LICENSE).
