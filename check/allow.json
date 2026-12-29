@@ -32,5 +32,10 @@
     "LICENSE": "c20eb52ab98c0ac79eae862d8b54aaf9388626367adce5fc19c2e3c4c469facb",
     "README.md": "0a5c6ac7c4b5c384ff2c7a0913620ce422ff3a7c56ba9d2acd05102f9c9216de"
   },
+  "commits": [
+    "031b2f2bcf213f021ae952c7ca2758fff7afdcba",
+    "54a36d5c00085f28cd51a6bd35e467c2425446fd",
+    "5cb40659c8fc997ad9084b3c0995b81b961e7051"
+  ],
   "identity": "93e8fca6c6a028a1491f29d3ebcf8ba3e1296b9e522b0e5cc06861eb4ac29d35"
 }

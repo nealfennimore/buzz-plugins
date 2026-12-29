@@ -100,7 +100,7 @@ test("the name of the author can be a term of the terms file", (t) => {
 
 /** A repository with one clean commit. Its permitted identity is a reserved one. */
 function historyOf(t) {
-  const { copy } = copyOf(t);
+  const { folder, copy } = copyOf(t);
   const { identity } = JSON.parse(readFileSync(join(copy, "check/allow.json"), "utf8"));
   const reserved = createHash("sha256").update("robin <robin@example.org>").digest("hex");
   for (const name of ["check/allow.json", "check/words.txt"]) {
@@ -123,8 +123,23 @@ function historyOf(t) {
   git(["add", "--all"]);
   git(["commit", "--quiet", "--message", "Add the plugins"]);
   return {
+    /** Permits the last commit by its hash. The files of the repository do not get this change. */
+    permitLast: () => {
+      const { stdout } = spawnSync("git", ["rev-parse", "HEAD"], { cwd: copy, encoding: "utf8" });
+      const path = join(copy, "check/allow.json");
+      const allow = JSON.parse(readFileSync(path, "utf8"));
+      writeFileSync(path, JSON.stringify({ ...allow, commits: [...allow.commits, stdout.trim()] }));
+    },
+    add: (name, text) => {
+      writeFileSync(join(copy, name), text);
+      git(["add", name]);
+    },
     commit: (message, env) => git(["commit", "--quiet", "--allow-empty", "--message", message], env),
-    history: () => spawnSync(process.execPath, ["check/privacy.mjs", "--history"], { cwd: copy, encoding: "utf8" }),
+    history: (terms) => {
+      if (terms) writeFileSync(join(folder, "terms"), terms);
+      const more = terms ? ["--terms", join(folder, "terms")] : [];
+      return spawnSync(process.execPath, ["check/privacy.mjs", ...more, "--history"], { cwd: copy, encoding: "utf8" });
+    },
   };
 }
 
@@ -169,6 +184,29 @@ for (const [title, field, env] of identityCases) {
     assert.match(stderr, /\n1 problems\./);
   });
 }
+
+const OTHER = { GIT_COMMITTER_NAME: "plugin" };
+test("the history check accepts the identity and the message of a permitted commit", (t) => {
+  const { commit, permitLast, history } = historyOf(t);
+  commit(`Add the plugins\n\n${ADDRESS}`, OTHER);
+  assert.equal(history().status, 1);
+  permitLast();
+  const { status, stderr } = history();
+  assert.equal(status, 0, stderr);
+  assert.match(history("plugins\n").stderr, /: commit: private term from the terms file\n/);
+});
+
+test("the history check reads the files of a permitted commit and each other commit", (t) => {
+  const { add, commit, permitLast, history } = historyOf(t);
+  add("note.md", `${ADDRESS}\n`);
+  commit("Add the plugins", OTHER);
+  permitLast();
+  commit("Add the plugins again", OTHER);
+  const { status, stderr } = history();
+  assert.equal(status, 1);
+  assert.match(stderr, /: note\.md: line 1: email address: /);
+  assert.equal(stderr.match(/identity not permitted/g).length, 1);
+});
 
 const NEW_WORD = ["zor", "blat"].join("");
 const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index";

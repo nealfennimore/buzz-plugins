@@ -17,6 +17,10 @@
 // `identity` in check/allow.json is the SHA-256 of "name <address>". It is the
 // only permitted author and committer of a commit.
 //
+// `commits` in check/allow.json has the hashes of commits that are already
+// public. Their author, committer and message get only the check for private
+// terms. Their files get the usual check.
+//
 // --history reads each commit up to the revision: its files, its message and
 // its author. It uses the lists of the folder that holds this script.
 // --terms adds a file with private terms, one on each line. Keep that file in
@@ -37,7 +41,7 @@ const RESERVED_HOST = /(^|\.)(example|test|invalid|localhost|example\.(com|net|o
 const RESERVED_IP = /^(127\.|192\.0\.2\.|198\.51\.100\.|203\.0\.113\.|0\.0\.0\.0$)/;
 const RULES = [
   ["key or hash", /(?<![0-9a-zA-Z])[0-9a-fA-F]{32,}(?![0-9a-zA-Z])/g, (value) =>
-    allow.keys.includes(value) || value === allow.identity || Object.values(allow.lines).includes(value)],
+    allow.keys.includes(value) || allow.commits.includes(value) || value === allow.identity || Object.values(allow.lines).includes(value)],
   ["Nostr reference", /(npub|nsec|note|nevent|naddr|nprofile|ncryptsec)1[02-9ac-hj-np-z]{20,}/g, () => false],
   ["UUID", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, (value) => allow.uuids.includes(value)],
   ["IP address", /(?<![\d.])\d{1,3}(\.\d{1,3}){3}(?![\d.])/g, (value) => RESERVED_IP.test(value)],
@@ -189,7 +193,11 @@ function checkFolder(folder, terms) {
 }
 
 /** The problems of a raw commit object: its author, its committer, each other header and its message. */
-function commitProblems(raw, context) {
+function commitProblems(commit, raw, context) {
+  if (allow.commits.includes(commit)) {
+    const lower = raw.toLowerCase();
+    return context.terms.filter((term) => lower.includes(term)).map(() => "private term from the terms file");
+  }
   const end = raw.indexOf("\n\n");
   const found = [];
   const headers = (end < 0 ? raw : raw.slice(0, end)).split("\n").filter((line) => {
@@ -213,7 +221,7 @@ function checkHistory(revision, terms) {
   if (!commits.length) throw new Error("No commits.");
   for (const commit of commits) {
     const raw = git("cat-file", "commit", commit).toString();
-    for (const problem of commitProblems(raw, context)) problems.push(`${commit}: commit: ${problem}`);
+    for (const problem of commitProblems(commit, raw, context)) problems.push(`${commit}: commit: ${problem}`);
     for (const entry of git("ls-tree", "-r", "-z", commit).toString().split("\0").filter(Boolean)) {
       if (seen.has(entry)) continue;
       seen.add(entry);

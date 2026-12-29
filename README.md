@@ -227,6 +227,8 @@ The name of the author is permitted in one line of `LICENSE` and one line of thi
 
 The author and the committer of each commit must be the one identity whose SHA-256 is `identity` in `check/allow.json`. Its name and address are not permitted in a commit message or, apart from the two lines above, in a file. If you publish your own copy with your own commits, change this value. The text of the hash is `name <address>`, with no line end.
 
+The merge gate of the author made three of the first commits, and they have a different identity. They are public, so `commits` in `check/allow.json` lists their hashes. The check accepts the author, the committer and the message of these commits, but it reads their files as usual. Do not add a commit that is not public yet. Correct that commit instead.
+
 The words of older commits and of messages are in `check/history-words.txt`.
 
 If you have your own list of private terms, keep it outside this repository. Then add `--terms <file>` to either command.
