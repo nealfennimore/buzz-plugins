@@ -155,6 +155,8 @@ This repository must not contain text that identifies a person or an installatio
 
 The check also refuses each key, UUID, network address, home folder, host name and email address that is not reserved for examples or listed in `check/allow.json`.
 
+A workflow names each action by the full hash of a commit, with the version in a comment on the same line. The check permits the hash only for the actions in `check/allow.json`. In `Cargo.lock`, it checks the source of each package and the form of each line.
+
 If the check reports a new word:
 
 1. Read the word. Make sure that it is not the name of a person, a host, a company or a private project.

@@ -17,6 +17,11 @@
   "inputs": [
     "github:NixOS/nixpkgs"
   ],
+  "actions": [
+    "actions/checkout",
+    "actions/download-artifact",
+    "actions/upload-artifact"
+  ],
   "packages": [
     "buzz-remote-hosted"
   ],

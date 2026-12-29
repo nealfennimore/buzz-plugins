@@ -170,11 +170,44 @@ for (const [title, field, env] of identityCases) {
   });
 }
 
-test("the check fails on a Rust package that is not from the public registry", (t) => {
-  const source = ["https:", "", "host.page", "index"].join("/");
-  const lock = (from) => `version = 4\n\n[[package]]\nname = "${["zor", "blat"].join("")}"\nversion = "1.0.0"\nsource = "registry+${from}"\nchecksum = "${"ab".repeat(32)}"\n`;
-  const refused = check(t, lock(source), { name: "Cargo.lock" });
-  assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /Rust package: /);
-  assert.equal(check(t, lock("https://github.com/rust-lang/crates.io-index"), { name: "Cargo.lock" }).status, 0);
-});
+const NEW_WORD = ["zor", "blat"].join("");
+const REGISTRY = "registry+https://github.com/rust-lang/crates.io-index";
+const OTHER_REGISTRY = `registry+${["https:", "", "host.page", "index"].join("/")}`;
+const HASH = "ab".repeat(32);
+const lock = ({ name = NEW_WORD, source = REGISTRY, checksum = HASH, more = "" } = {}) =>
+  `version = 4\n\n[[package]]\nname = "${name}"\nversion = "1.0.0"\n` +
+  (source && `source = "${source}"\nchecksum = "${checksum}"\n`) + more;
+
+for (const [title, text, passes] of [
+  ["passes on a package of the public registry", lock(), true],
+  ["passes on a program of this repository", lock({ name: "buzz-remote-hosted", source: "" }), true],
+  ["fails on a package of another registry", lock({ source: OTHER_REGISTRY })],
+  ["fails on a package with no source", lock({ source: "" })],
+  ["fails on a package with no valid checksum", lock({ checksum: NEW_WORD })],
+  ["fails on a program of this repository with a source", lock({ name: "buzz-remote-hosted", source: OTHER_REGISTRY })],
+  ["fails on a dependency that is no package", lock({ more: `dependencies = [\n "${NEW_WORD}2",\n]\n` })],
+  ["fails on a comment", `# ${NEW_WORD}\n${lock()}`],
+  ["fails on a different section", lock({ more: `\n[metadata]\n` })],
+  ["fails on text with no package", `name = "${NEW_WORD}"\n`],
+]) {
+  test(`the check of Cargo.lock ${title}`, (t) => {
+    const { status, stderr } = check(t, text, { name: "Cargo.lock" });
+    assert.equal(status, passes ? 0 : 1, stderr);
+  });
+}
+
+const COMMIT = "ab".repeat(20);
+const WORKFLOW = ".github/workflows/other.yml";
+for (const [title, text, name, passes] of [
+  ["passes on the hash of a permitted action", `      - uses: actions/checkout@${COMMIT} # v7.0.1\n`, WORKFLOW, true],
+  ["fails on the hash of another action", `      - uses: actions/plugin@${COMMIT} # v7.0.1\n`, WORKFLOW],
+  ["fails on a hash with no version", `      - uses: actions/checkout@${COMMIT}\n`, WORKFLOW],
+  ["fails on a hash in another line", `      - run: ${COMMIT}\n`, WORKFLOW],
+  ["fails on the hash of an action in another file", `      - uses: actions/checkout@${COMMIT} # v7.0.1\n`, "note.md"],
+]) {
+  test(`the check of a workflow ${title}`, (t) => {
+    const { status, stderr } = check(t, text, { name });
+    assert.equal(status, passes ? 0 : 1, stderr);
+    if (!passes) assert.match(stderr, /key or hash/);
+  });
+}

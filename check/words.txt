@@ -512,6 +512,7 @@ demo
 denied
 density
 dependencies
+dependency
 deploy
 deployment
 deployments
@@ -593,6 +594,7 @@ each
 early
 echo
 edit
+editing
 edition
 effect
 effects
@@ -769,6 +771,7 @@ gave
 gcc
 gen
 general
+generated
 generation
 generator
 generic
@@ -913,6 +916,7 @@ int16
 int32
 integer
 intel
+intended
 inter
 interactive
 interest
@@ -1252,6 +1256,7 @@ os
 other
 others
 otherwise
+ours
 out
 outbox
 outcome
@@ -1526,6 +1531,7 @@ reset
 resolve
 resolved
 response
+rest
 restart
 restarted
 restarting
@@ -1956,6 +1962,7 @@ users
 uses
 usize
 usr
+usual
 utf
 utf16
 utf8
@@ -2001,6 +2008,7 @@ wake
 wakes
 walk
 want
+wanted
 warn
 warned
 warning
