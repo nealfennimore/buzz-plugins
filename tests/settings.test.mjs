@@ -54,7 +54,7 @@ for (const plugin of readdirSync(new URL("../plugins", import.meta.url))) {
   });
 
   test(`${plugin} with settings starts`, async () => {
-    const { shown } = start(await rendered(plugin));
-    assert.ok(shown.length > 0);
+    const { shown, other } = start(await rendered(plugin));
+    assert.ok(shown.length + other.length > 0, "registers a page, card, action or agent type");
   });
 }

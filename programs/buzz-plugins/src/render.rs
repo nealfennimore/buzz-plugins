@@ -33,7 +33,8 @@ macro_rules! plugin {
 
 const HOSTED: &[(&str, &str)] = &[("hosted", "hostedCommand")];
 
-pub const PLUGINS: [Plugin; 9] = [
+pub const PLUGINS: [Plugin; 10] = [
+    plugin!("attention", HOSTED, false, None),
     plugin!("builds", HOSTED, false, None),
     plugin!("deployments", HOSTED, false, None),
     plugin!("gate", HOSTED, false, None),

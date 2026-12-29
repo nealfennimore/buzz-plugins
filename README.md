@@ -1,6 +1,6 @@
 # Buzz plugins
 
-Nine plugins for Buzz Desktop 1.0.5 (plugin API version 1).
+Ten plugins for Buzz Desktop 1.0.5 (plugin API version 1).
 
 The `gomodel` plugins need a [GoModel](https://github.com/ENTERPILOT/GoModel) gateway.
 
@@ -11,14 +11,15 @@ Some of these plugins need services that this repository does not contain and th
 | `gomodel-decisions` | Answers the decisions of Buzz with a decision model | A GoModel gateway with the endpoint `/v1/systemone` | Yes, with your own gateway |
 | `gomodel-dictation` | Records speech and inserts the transcript into the draft | A GoModel gateway with the endpoint `/v1/audio/transcriptions` | Yes, with your own gateway |
 | `gomodel-read-aloud` | Reads messages aloud, and reads new mentions of the operator automatically | A GoModel gateway with the endpoints `/v1/audio/speech` and `/v1/systemone` | Yes, with your own gateway |
-| `hosted-agents` | Runs agents on a remote host as hosted agents, and shows their attention queues | The hosted API | No, the API is not public |
+| `hosted-agents` | Runs agents on a remote host as hosted agents | The hosted API | No, the API is not public |
+| `attention` | Shows the attention queues of the hosted agents, and pauses or resumes an owner or an interest | The hosted API | No, the API is not public |
 | `builds` | Shows the Nix builds that run on a builder | The hosted API, view `builds` | No, the API is not public |
 | `deployments` | Shows the deployments of a deployment pipeline | The hosted API, view `deployments` | No, the API is not public |
 | `gate` | Shows the pull requests in a merge gate | The hosted API, views `ledgers` and `gate` | No, the API is not public |
 | `ledger` | Shows a task ledger, and sets the status of a task | The hosted API, views `ledgers` and `ledger` | No, the API is not public |
 | `my-tasks` | Shows the ledger tasks that wait on you or that you own | The hosted API, views `ledgers` and `ledger` | No, the API is not public |
 
-The six plugins with "No" are here as examples. [The hosted API](#the-hosted-api) gives the contract if you want to write your own service.
+The seven plugins with "No" are here as examples. [The hosted API](#the-hosted-api) gives the contract if you want to write your own service.
 
 ## Install a plugin
 
@@ -92,8 +93,8 @@ A plugin needs only the settings that name it.
 | Setting | Value | Plugins |
 |---|---|---|
 | `namespace` | The start of each plugin ID and of each `localStorage` key | All |
-| `hostedCommand` | The name of the program that calls the hosted API | The six plugins with the hosted API |
-| `hostLabel` | The name of the remote host in messages | The six plugins with the hosted API |
+| `hostedCommand` | The name of the program that calls the hosted API | The seven plugins with the hosted API |
+| `hostLabel` | The name of the remote host in messages | The seven plugins with the hosted API |
 | `gatewayOrigin` | The HTTPS origin of the GoModel gateway, with no path | The three `gomodel` plugins |
 | `decisionModel` | The name of the decision model on the gateway | `gomodel-decisions`, `gomodel-read-aloud` |
 | `transcriptionModel` | The name of the transcription model on the gateway | `gomodel-dictation` |
@@ -179,7 +180,8 @@ The program in `hostedCommand` reads one JSON object from standard input: `{"op"
 | Operation | Used by |
 |---|---|
 | `view` with `{"name": "<view>"}`, and `repo` for the views `gate` and `ledger` | `builds`, `deployments`, `gate`, `ledger`, `my-tasks` |
-| `setups`, `provision`, `activate`, `profile`, `restart`, `remove`, `attention` | `hosted-agents` |
+| `setups`, `provision`, `activate`, `profile`, `remove` | `hosted-agents` |
+| `restart`, `attention` | `attention` |
 
 The tests in `tests/` show the fields of each answer. `ledger` and `my-tasks` do not change a task through this API. They send a signed Nostr message from Buzz after you confirm it.
 
