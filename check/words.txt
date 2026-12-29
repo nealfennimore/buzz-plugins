@@ -301,6 +301,7 @@ byte
 bytes
 c20eb52ab98c0ac79eae862d8b54aaf9388626367adce5fc19c2e3c4c469facb
 cacert
+cache
 calc
 call
 callback
@@ -411,6 +412,7 @@ compact
 company
 compare
 compares
+compiled
 compiler
 complete
 component
@@ -857,6 +859,7 @@ header
 headers
 heading
 headings
+heads
 hear
 height
 held
@@ -1549,6 +1552,7 @@ rendered
 renders
 reopen
 repair
+repairs
 repeat
 replace
 replaced
@@ -1847,6 +1851,7 @@ sure
 surface
 survives
 svg
+swatinem
 switch
 switches
 symbol
@@ -2024,6 +2029,7 @@ uuids
 v1
 v10l4
 v12345678
+v2
 v4h16v16
 v5
 v6l4
@@ -2110,6 +2116,7 @@ workflows
 working
 worklet
 works
+workspaces
 would
 wrap
 write

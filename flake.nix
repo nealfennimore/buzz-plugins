@@ -22,10 +22,17 @@
             ./programs/common
           ];
         };
+      # GitHub Actions uses the same flag. Without it, cargo repairs a Cargo.lock
+      # that is out of date, and the check passes.
+      locked = {
+        cargoBuildFlags = [ "--locked" ];
+        cargoTestFlags = [ "--locked" ];
+      };
       # The program that contains the plugins and writes the settings into them.
       program =
         pkgs:
         pkgs.rustPlatform.buildRustPackage {
+          inherit (locked) cargoBuildFlags cargoTestFlags;
           pname = "buzz-plugins";
           version = "0.1.0";
           src = nixpkgs.lib.fileset.toSource {
@@ -70,6 +77,7 @@
         buzz-plugins = program pkgs;
 
         buzz-gomodel = pkgs.rustPlatform.buildRustPackage {
+          inherit (locked) cargoBuildFlags cargoTestFlags;
           pname = "buzz-gomodel";
           version = "0.1.0";
           src = programSource ./programs/buzz-gomodel;
@@ -83,6 +91,7 @@
         };
 
         buzz-remote-hosted = pkgs.rustPlatform.buildRustPackage {
+          inherit (locked) cargoBuildFlags cargoTestFlags;
           pname = "buzz-remote-hosted";
           version = "0.1.0";
           src = programSource ./programs/buzz-remote-hosted;

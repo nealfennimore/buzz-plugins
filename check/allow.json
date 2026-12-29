@@ -18,6 +18,7 @@
     "github:NixOS/nixpkgs"
   ],
   "actions": [
+    "Swatinem/rust-cache",
     "actions/checkout",
     "actions/download-artifact",
     "actions/upload-artifact"
