@@ -2,14 +2,16 @@ import assert from "node:assert/strict";
 import { resolveObjectURL } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { rendered } from "./rendered.mjs";
+import { configured, settings } from "./plugins.mjs";
 
 const authorId = "a".repeat(64);
 const {
-  apply, prepareText, chunkText, mentionText, mentionParts, splitHalf, noDecisionLine, MIN_SPLIT, OPERATOR,
-  AUTO_KEY, MASTER_KEY, DECISIONS_KEY, OFF_NOTICE, KEV_ENDPOINT, KEV_MODEL, KEV_QUESTION, KEV_CONCURRENCY,
-  KEV_DEADLINE_MS, DECISION_THRESHOLD,
-} = await rendered("gomodel-read-aloud");
+  apply, prepareText, chunkText, mentionText, mentionParts, splitHalf, noDecisionLine, kevQuestion,
+  MIN_SPLIT, OFF_NOTICE, KEV_CONCURRENCY, KEV_DEADLINE_MS, DECISION_THRESHOLD,
+} = await configured("gomodel-read-aloud");
+const OPERATOR = settings.operatorPubkey;
+const [AUTO_KEY, MASTER_KEY, DECISIONS_KEY] = ["auto", "enabled", "decisions"]
+  .map((name) => `${settings.namespace}.gomodel-read-aloud.${name}`);
 
 test("prepares message text and display names", () => {
   const key = "0".repeat(64);
@@ -108,12 +110,11 @@ function deferred() {
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-/** `kev(state, request)` answers a Kev request: a promise of { status, body }, or a throw.
- * Without `decisions`, the fixture turns the Kev filter off unless `storage` sets it. A null `key` means no key command. */
-function fixture({ relay = idleRelay(), storage = new Map(), decisions = false, key = "test-key", kev } = {}) {
+/** `kev(state)` answers a Kev request: a promise of the exit code and the output of the program, or a throw.
+ * Without `decisions`, the fixture turns the Kev filter off unless `storage` sets it. */
+async function fixture({ relay = idleRelay(), storage = new Map(), decisions = false, kev } = {}) {
   if (!decisions && !storage.has(DECISIONS_KEY)) storage.set(DECISIONS_KEY, "off");
   const requests = [], audios = [], notices = new Set(), kevRequests = [];
-  let keyReads = 0;
   let action, toggle, card, closeCount = 0;
   const disposers = [];
   const root = { profiles: { snapshot: () => new Map() } };
@@ -137,7 +138,22 @@ function fixture({ relay = idleRelay(), storage = new Map(), decisions = false, 
     removeAttribute() { this.src = ""; }
     load() {}
   };
-  apply({
+  async function decide({ onStdout }) {
+    const exit = deferred();
+    const request = { kills: 0 };
+    return {
+      async end(input) {
+        Object.assign(request, JSON.parse(input));
+        kevRequests.push(request);
+        const [code, output = ""] = await kev(request.state);
+        onStdout(output);
+        exit.resolve(code);
+      },
+      async kill() { request.kills++; },
+      exited: exit.promise,
+    };
+  }
+  await apply({
     effect: effect => { disposers.push(effect()); },
     relay,
     accountActions: { register: entry => { toggle = entry; } },
@@ -151,6 +167,7 @@ function fixture({ relay = idleRelay(), storage = new Map(), decisions = false, 
     conversation: { registerMessageAction: entry => { action = entry; } },
     host: {
       spawn(id, handlers) {
+        if (id === "decide") return decide(handlers);
         assert.equal(id, "speak");
         const started = deferred();
         const exit = deferred();
@@ -170,22 +187,10 @@ function fixture({ relay = idleRelay(), storage = new Map(), decisions = false, 
         requests.push(request);
         return started.promise;
       },
-      async runCommand(id) {
-        assert.equal(id, "key");
-        keyReads++;
-        if (key === null) throw new Error("not installed");
-        return key;
-      },
-      async request(options) {
-        const body = JSON.parse(options.body);
-        kevRequests.push({ ...options, json: body });
-        if (!kev) throw new Error("no Kev in this test");
-        return kev(body.state, options);
-      },
     },
   });
   return {
-    requests, audios, notices, kevRequests, keyReads: () => keyReads,
+    requests, audios, notices, kevRequests,
     dispose: () => { for (const dispose of disposers) dispose(); },
     toggle: () => toggle.component({ open: true, onOpenChange: () => {} }),
     toggleEntry: () => toggle,
@@ -228,7 +233,7 @@ function wav(size = 44) {
 }
 
 test("streams a full-size WAV in fragments, plays chunks in order, and stops", async () => {
-  const ui = fixture();
+  const ui = await fixture();
   const message = { id: "a", authorId, content: "x".repeat(201) };
   ui.click(message);
   ui.requests[0].start();
@@ -258,7 +263,7 @@ test("streams a full-size WAV in fragments, plays chunks in order, and stops", a
 });
 
 test("stops a helper whose spawn handle arrives late", async () => {
-  const ui = fixture();
+  const ui = await fixture();
   const message = { id: "a", content: "Hi." };
   const next = { id: "b", content: "Next." };
   ui.click(message);
@@ -277,7 +282,7 @@ test("stops a helper whose spawn handle arrives late", async () => {
 });
 
 test("reports oversized encoded output and a missing key", async () => {
-  const ui = fixture();
+  const ui = await fixture();
   const message = { id: "a", content: "Hi." };
   ui.click(message);
   ui.requests[0].handlers.onStdout("A".repeat(2_796_205));
@@ -298,7 +303,7 @@ test("reports oversized encoded output and a missing key", async () => {
   await tick();
   ui.requests[2].reply(Buffer.alloc(0), 10);
   await tick();
-  assert.equal([...ui.notices][0].textContent, "The managed GoModel key is missing or invalid.");
+  assert.equal([...ui.notices][0].textContent, "No GoModel key. Run buzz-gomodel-speak --set-key in a terminal.");
   ui.dispose();
   assert.equal(ui.notices.size, 0);
 });
@@ -314,7 +319,7 @@ async function answer(ui, index, code = 0) {
 const words = count => Array.from({ length: count }, (_, index) => "w" + String(index).padStart(4, "0")).join(" ");
 
 test("a failed request splits the chunk in two halves and plays them in order", async () => {
-  const ui = fixture();
+  const ui = await fixture();
   const message = { id: "a", content: words(20) + ". Next " + "x".repeat(200) };
   ui.click(message);
   await answer(ui, 0, 12);
@@ -340,7 +345,7 @@ test("a failed request splits the chunk in two halves and plays them in order", 
 });
 
 test("skips a chunk that is empty after the drop", async () => {
-  const ui = fixture();
+  const ui = await fixture();
   ui.click({ id: "a", content: "1b2c3d4e." });
   await tick();
   assert.equal(ui.requests.length, 0);
@@ -358,7 +363,7 @@ test("skips a chunk that is empty after the drop", async () => {
 });
 
 test("splitting stops at the floor, and other failures do not split", async () => {
-  const ui = fixture();
+  const ui = await fixture();
   const message = { id: "a", content: words(33) };
   ui.click(message);
   for (let index = 0; index < 4; index++) await answer(ui, index, 12);
@@ -389,7 +394,7 @@ test("splitting stops at the floor, and other failures do not split", async () =
 });
 
 test("each failed half above the floor splits again: 7 requests for one chunk", async () => {
-  const ui = fixture();
+  const ui = await fixture();
   ui.click({ id: "a", content: words(33) });
   for (const [index, code] of [[0, 12], [1, 12], [2, 0], [3, 0], [4, 12], [5, 0], [6, 0]]) {
     await answer(ui, index, code);
@@ -409,7 +414,7 @@ test("each failed half above the floor splits again: 7 requests for one chunk", 
 
 test("a split mention keeps the queue order", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   relay.connect();
   relay.deliver([mention("One @Robin " + words(15) + "."), mention("Two @Robin.")]);
   await answer(ui, 0, 12);
@@ -588,7 +593,7 @@ async function finish(ui, index) {
 
 test("queues mentions that arrive together and plays them in order without overlap", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   relay.connect();
   relay.deliver([mention("One @Robin."), mention("Two @Robin."), mention("Three @Robin.")]);
   assert.equal(ui.requests.length, 1);
@@ -602,7 +607,7 @@ test("queues mentions that arrive together and plays them in order without overl
 
 test("loses no mention in a burst of 21 and in one delivery above 2,000", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   relay.connect();
   const burst = Array.from({ length: 21 }, (_, i) => mention("Item " + i + " @Robin."));
   for (const event of burst) relay.deliver([event]);
@@ -617,7 +622,7 @@ test("loses no mention in a burst of 21 and in one delivery above 2,000", async 
 
 test("skips replay, history, duplicates, own messages, and messages without a spoken mention", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   const session = relay.connect();
   const event = mention("Once @Robin.");
   relay.deliver([event]);
@@ -638,7 +643,7 @@ test("skips replay, history, duplicates, own messages, and messages without a sp
 
 test("reads the 40002 body and falls back to the observed view", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   const session = relay.connect();
   relay.deliver([mention(JSON.stringify({ content: "Body for @Robin." }), { kind: 40002 })]);
   const viewed = mention("From the view @Robin.");
@@ -651,7 +656,7 @@ test("reads the 40002 body and falls back to the observed view", async () => {
 
 test("speaks only for Robin and clears the queue on account change", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   relay.connect({ viewer: "c".repeat(64) });
   relay.deliver([mention("Hi @Robin.", { tags: [["p", "c".repeat(64)]] })]);
   assert.equal(ui.requests.length, 0);
@@ -673,7 +678,7 @@ test("speaks only for Robin and clears the queue on account change", async () =>
 test("the toggle stops automatic speech, keeps a manual read, and starts at the live boundary", async () => {
   const storage = new Map();
   const relay = liveRelay();
-  const ui = fixture({ relay, storage });
+  const ui = await fixture({ relay, storage });
   assert.equal(ui.toggleEntry().title, "Read mentions aloud");
   relay.connect();
   relay.deliver([mention("One @Robin."), mention("Two @Robin.")]);
@@ -698,7 +703,7 @@ test("the toggle stops automatic speech, keeps a manual read, and starts at the 
   // The saved state survives a restart.
   storage.set(AUTO_KEY, "off");
   const restartedRelay = liveRelay();
-  const restarted = fixture({ relay: restartedRelay, storage });
+  const restarted = await fixture({ relay: restartedRelay, storage });
   restartedRelay.connect();
   restartedRelay.deliver([mention("Off @Robin.")]);
   assert.equal(restarted.requests.length, 0);
@@ -707,7 +712,7 @@ test("the toggle stops automatic speech, keeps a manual read, and starts at the 
 
 test("a toolbar read preempts the queue, which resumes after it", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   relay.connect();
   relay.deliver([
     mention("One @Robin.", { id: "one" }),
@@ -745,7 +750,7 @@ test("a toolbar read preempts the queue, which resumes after it", async () => {
 
 test("a failed item shows a notice and the queue continues", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   relay.connect();
   relay.deliver([mention("One @Robin."), mention("Two @Robin.")]);
   ui.requests[0].start();
@@ -759,7 +764,7 @@ test("a failed item shows a notice and the queue continues", async () => {
 
 test("a host without subscribeIncoming keeps the toolbar button", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   const session = relay.connect();
   delete session.subscribeIncoming;
   relay.connect({ generation: 2, session });
@@ -769,10 +774,10 @@ test("a host without subscribeIncoming keeps the toolbar button", async () => {
   ui.dispose();
 });
 
-test("the Settings card shows both switches and follows the account menu", () => {
+test("the Settings card shows both switches and follows the account menu", async () => {
   const storage = new Map();
   const relay = liveRelay();
-  const ui = fixture({ relay, storage });
+  const ui = await fixture({ relay, storage });
   relay.connect();
   const entry = ui.cardEntry();
   assert.equal(entry.id, "read-aloud");
@@ -807,7 +812,7 @@ test("the Settings card shows both switches and follows the account menu", () =>
 
 test("master off stops playback at once and empties the queue", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   relay.connect();
   relay.deliver([mention("One @Robin."), mention("Two @Robin."), mention("Three @Robin.")]);
   ui.requests[0].start();
@@ -837,7 +842,7 @@ test("master off stops playback at once and empties the queue", async () => {
 test("master off blocks a toolbar read and new mentions, also after a restart", async () => {
   const storage = new Map();
   const relay = liveRelay();
-  const ui = fixture({ relay, storage });
+  const ui = await fixture({ relay, storage });
   relay.connect();
   ui.settings().switches["Read aloud"].set(false);
   ui.click({ id: "a", content: "Do not read." });
@@ -851,7 +856,7 @@ test("master off blocks a toolbar read and new mentions, also after a restart", 
   // The saved master state survives a restart.
   assert.equal(storage.get(MASTER_KEY), "off");
   const restartedRelay = liveRelay();
-  const restarted = fixture({ relay: restartedRelay, storage });
+  const restarted = await fixture({ relay: restartedRelay, storage });
   restartedRelay.connect();
   restarted.click({ id: "b", content: "Do not read." });
   restartedRelay.deliver([mention("Blocked @Robin.")]);
@@ -863,7 +868,7 @@ test("master off blocks a toolbar read and new mentions, also after a restart", 
 
 test("master on again with auto on speaks only new mentions", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay });
+  const ui = await fixture({ relay });
   relay.connect();
   relay.deliver([mention("Before @Robin."), mention("Queued @Robin.")]);
   ui.settings().switches["Read aloud"].set(false);
@@ -886,7 +891,7 @@ test("master on again with auto on speaks only new mentions", async () => {
 
 // Only decisions: the Kev filter for automatic mentions.
 
-const kevAnswer = p => ({ status: 200, body: JSON.stringify({ answers: { decision: { noul: p } } }) });
+const kevAnswer = p => [0, JSON.stringify({ answers: { decision: { noul: p } } })];
 const settle = async () => { for (let i = 0; i < 30; i++) await tick(); };
 
 /** A Kev stub that scores each sentence from `scores`, by its text. */
@@ -909,7 +914,7 @@ test("splits the mention text into sentences that join to the same text", () => 
 
 test("Only decisions speaks only the sentences that pass, in their order", async () => {
   const relay = liveRelay();
-  const ui = fixture({
+  const ui = await fixture({
     relay, decisions: true,
     kev: scored({
       "Hi Robin, approve the deploy.": 0.95,
@@ -924,21 +929,16 @@ test("Only decisions speaks only the sentences that pass, in their order", async
   await settle();
   assert.equal(ui.kevRequests.length, 4);
   for (const request of ui.kevRequests) {
-    assert.equal(request.url, KEV_ENDPOINT);
-    assert.equal(request.method, "POST");
-    assert.equal(request.headers.authorization, "Bearer test-key");
-    assert.equal(request.json.model, KEV_MODEL);
-    assert.deepEqual(request.json.questions, { decision: { type: "noul", instructions: KEV_QUESTION } });
-    assert.ok(request.timeoutMs > 0 && request.timeoutMs <= KEV_DEADLINE_MS);
+    assert.deepEqual(Object.keys(request).sort(), ["kills", "questions", "state"]);
+    assert.deepEqual(request.questions, { decision: { type: "noul", instructions: kevQuestion("Robin") } });
   }
   assert.equal(await finish(ui, 0), "Hi Robin, approve the deploy. Reply with 1 or 2.");
-  assert.equal(ui.keyReads(), 1);
   ui.dispose();
 });
 
 test("a mention without a sentence that passes speaks one short line", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay, decisions: true, kev: async () => kevAnswer(0.1) });
+  const ui = await fixture({ relay, decisions: true, kev: async () => kevAnswer(0.1) });
   const session = relay.connect();
   session.profiles.snapshot = () => new Map([[OPERATOR, { name: "Robin" }], [authorId, { name: "Builder agent" }]]);
   relay.deliver([mention("FYI @Robin. All tests passed.")]);
@@ -954,11 +954,12 @@ test("a mention without a sentence that passes speaks one short line", async () 
 
 test("a Kev failure speaks the full mention", async () => {
   const failures = [
-    ["HTTP error", async () => ({ status: 500, body: "" })],
-    ["invalid JSON", async () => ({ status: 200, body: "not json" })],
-    ["no answer", async () => ({ status: 200, body: JSON.stringify({ answers: {} }) })],
+    ["no key", async () => [10]],
+    ["HTTP error", async () => [12]],
+    ["killed", async () => [null]],
+    ["invalid JSON", async () => [0, "not json"]],
+    ["no answer", async () => [0, JSON.stringify({ answers: {} })]],
     ["probability out of range", async () => kevAnswer(1.5)],
-    ["request throws", async () => { throw new Error("network"); }],
   ];
   const warn = console.warn;
   console.warn = () => {};
@@ -966,7 +967,7 @@ test("a Kev failure speaks the full mention", async () => {
     for (const [name, failing] of failures) {
       const relay = liveRelay();
       // Only the second sentence fails: one failure is enough.
-      const ui = fixture({
+      const ui = await fixture({
         relay, decisions: true,
         kev: state => state === "Second." ? failing() : Promise.resolve(kevAnswer(0.9)),
       });
@@ -976,43 +977,15 @@ test("a Kev failure speaks the full mention", async () => {
       assert.equal(await finish(ui, 0), "Hi Robin. Second. Third.", name);
       ui.dispose();
     }
-    // No key: the host command is missing, so no Kev request goes out.
-    const relay = liveRelay();
-    const ui = fixture({ relay, decisions: true, key: null, kev: async () => kevAnswer(0.9) });
-    relay.connect();
-    relay.deliver([mention("Hi @Robin. Status.")]);
-    await settle();
-    assert.equal(ui.kevRequests.length, 0);
-    assert.equal(await finish(ui, 0), "Hi Robin. Status.");
-    ui.dispose();
   } finally {
     console.warn = warn;
   }
 });
 
-test("Kev rejects the key: the next message reads the key again", async () => {
-  const relay = liveRelay();
-  let status = 401;
-  const ui = fixture({ relay, decisions: true, kev: async () => status === 200 ? kevAnswer(0.9) : { status, body: "" } });
-  relay.connect();
-  const warn = console.warn;
-  console.warn = () => {};
-  relay.deliver([mention("One @Robin.")]);
-  await settle();
-  console.warn = warn;
-  assert.equal(await finish(ui, 0), "One Robin.");
-  status = 200;
-  relay.deliver([mention("Two @Robin.")]);
-  await settle();
-  assert.equal(ui.keyReads(), 2);
-  assert.equal(await finish(ui, 1), "Two Robin.");
-  ui.dispose();
-});
-
 test("a Kev timeout of 5 seconds for the whole message speaks the full mention", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const relay = liveRelay();
-  const ui = fixture({ relay, decisions: true, kev: () => new Promise(() => {}) });
+  const ui = await fixture({ relay, decisions: true, kev: () => new Promise(() => {}) });
   relay.connect();
   const warn = console.warn;
   console.warn = () => {};
@@ -1026,6 +999,7 @@ test("a Kev timeout of 5 seconds for the whole message speaks the full mention",
   t.mock.timers.tick(1);
   await settle();
   console.warn = warn;
+  assert.deepEqual(ui.kevRequests.map(request => request.kills), [1, 1]);
   assert.equal(await finish(ui, 0), "Hi Robin. Please decide.");
   ui.dispose();
 });
@@ -1033,7 +1007,7 @@ test("a Kev timeout of 5 seconds for the whole message speaks the full mention",
 test("Kev keeps the queue order and limits requests in flight", async () => {
   const relay = liveRelay();
   const pending = [];
-  const ui = fixture({
+  const ui = await fixture({
     relay, decisions: true,
     kev: state => new Promise(resolve => pending.push({ state, answer: p => resolve(kevAnswer(p)) })),
   });
@@ -1060,7 +1034,7 @@ test("Kev keeps the queue order and limits requests in flight", async () => {
 test("a slow first message still plays before a fast second one", async () => {
   const relay = liveRelay();
   let release;
-  const ui = fixture({
+  const ui = await fixture({
     relay, decisions: true,
     kev: state => state === "First Robin." ? new Promise(resolve => { release = () => resolve(kevAnswer(0.9)); })
       : Promise.resolve(kevAnswer(0.9)),
@@ -1078,7 +1052,7 @@ test("a slow first message still plays before a fast second one", async () => {
 
 test("the toolbar action reads the full message while Only decisions is on", async () => {
   const relay = liveRelay();
-  const ui = fixture({ relay, decisions: true, kev: async () => kevAnswer(0) });
+  const ui = await fixture({ relay, decisions: true, kev: async () => kevAnswer(0) });
   relay.connect();
   ui.click({ id: "manual", content: "Hi @Robin. Status only." });
   assert.equal(await finish(ui, 0), "Hi Robin. Status only.");
@@ -1089,7 +1063,7 @@ test("the toolbar action reads the full message while Only decisions is on", asy
 test("the Only decisions switch is on by default and off restores full mentions", async () => {
   const storage = new Map();
   const relay = liveRelay();
-  const ui = fixture({ relay, storage, decisions: true, kev: async () => kevAnswer(0) });
+  const ui = await fixture({ relay, storage, decisions: true, kev: async () => kevAnswer(0) });
   relay.connect();
   let card = ui.settings();
   assert.equal(card.switches["Only decisions"].checked, true);
@@ -1111,7 +1085,7 @@ test("the Only decisions switch is on by default and off restores full mentions"
 test("emptying the queue stops the Kev requests that did not start", async () => {
   const relay = liveRelay();
   const pending = [];
-  const ui = fixture({
+  const ui = await fixture({
     relay, decisions: true,
     kev: () => new Promise(resolve => pending.push(() => resolve(kevAnswer(0.9)))),
   });
@@ -1130,7 +1104,7 @@ test("emptying the queue stops the Kev requests that did not start", async () =>
 test("Only decisions off stops the filter work and plays waiting mentions in full, in order", async () => {
   const relay = liveRelay();
   const pending = [];
-  const ui = fixture({
+  const ui = await fixture({
     relay, decisions: true,
     kev: () => new Promise(resolve => pending.push(() => resolve(kevAnswer(0)))),
   });
@@ -1154,9 +1128,9 @@ test("Only decisions off stops the filter work and plays waiting mentions in ful
 test("the first Kev failure of a message stops its other requests", async () => {
   const relay = liveRelay();
   let fail = true;
-  const ui = fixture({
+  const ui = await fixture({
     relay, decisions: true,
-    kev: async () => fail ? { status: 500, body: "" } : kevAnswer(0.9),
+    kev: async () => fail ? [12] : kevAnswer(0.9),
   });
   relay.connect();
   const warn = console.warn;

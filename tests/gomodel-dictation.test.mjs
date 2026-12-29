@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { rendered } from "./rendered.mjs";
+import { configured } from "./plugins.mjs";
 
-const { apply, inject } = await rendered("gomodel-dictation");
+const { apply, inject } = await configured("gomodel-dictation");
 assert.deepEqual(inject, ["conversation", "host", "react", "settingsCards"]);
 
-let tool, accessory, settings, capture, finishRequest, stopped = 0, contextsClosed = 0, cleanups = [];
-let managedKey = null;
+let tool, accessory, card, capture, finishRequest, stopped = 0, contextsClosed = 0, cleanups = [];
+let hasKey = false;
 const requests = [];
 const storage = new Map();
 globalThis.localStorage = {
@@ -40,15 +40,23 @@ const ctx = {
     registerTool: (value) => { tool = value; },
     registerAccessory: (value) => { accessory = value; },
   },
-  settingsCards: { register: (value) => { settings = value; } },
+  settingsCards: { register: (value) => { card = value; } },
   host: {
     runCommand: async (id) => {
-      assert.equal(id, "key");
-      return managedKey;
+      assert.equal(id, "check");
+      return hasKey ? "ready\n" : null;
     },
-    request: (request) => {
+    spawn: async (id, { onStdout }) => {
+      assert.equal(id, "transcribe");
+      const request = { kills: 0 };
       requests.push(request);
-      return new Promise(resolve => { finishRequest = resolve; });
+      return {
+        end: async (text) => { request.text = text; },
+        kill: async () => { request.kills += 1; },
+        exited: new Promise(resolve => {
+          finishRequest = (code, output = "") => { onStdout(output); resolve(code); };
+        }),
+      };
     },
   },
 };
@@ -93,7 +101,7 @@ globalThis.AudioWorkletNode = class {
   connect() {}
   disconnect() {}
 };
-apply(ctx);
+await apply(ctx);
 let inserted = [];
 let focuses = 0;
 const props = {
@@ -113,12 +121,7 @@ const button = (index = 0) => {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const forms = () => {
   cursor = 0;
-  return settings.component({ active: () => true }).children;
-};
-const manualEntry = () => {
-  const [form] = forms();
-  form.children[1].children[1].props.ref.current = { value: "test-key" };
-  form.props.onSubmit({ preventDefault() {} });
+  return card.component({ active: () => true }).children;
 };
 const checkButton = (label, index = 0) => {
   const view = button(index);
@@ -141,7 +144,7 @@ const feed = (count, value) => {
   }
 };
 const answer = async (text) => {
-  finishRequest({ status: 200, body: JSON.stringify({ text }) });
+  finishRequest(0, JSON.stringify({ text }));
   await flush();
 };
 const preview = (target = props) => accessory.component(target)?.children[1];
@@ -157,13 +160,11 @@ const sendLongSegment = async () => {
   feed(320000, 0.2);
   await answer("interim");
 };
-const checkRequest = (request, key) => {
-  assert.equal(request.url, "https://gateway.example.org/v1/audio/transcriptions");
-  assert.equal(request.headers.Authorization, "Bearer " + key);
-  assert.ok(Buffer.byteLength(request.body) < 1024 * 1024);
-  assert.match(request.body, /name="model"\r\n\r\ntranscription-model/);
-  const encoded = request.body.split("quoted-printable\r\n\r\n")[1].split("\r\n--")[0];
-  const bytes = Buffer.from(encoded.replaceAll("=\r\n", "").replaceAll("=", ""), "hex");
+// The plugin writes to a program after the program starts.
+const checkRequest = async (request) => {
+  await flush();
+  assert.ok(request.text.length < 1024 * 1024);
+  const bytes = Buffer.from(request.text, "base64");
   assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
   assert.equal(bytes.readUInt32LE(24), 16000);
   assert.equal(bytes.readUInt16LE(34), 8);
@@ -176,9 +177,10 @@ assert.equal(tool.order, 1000);
 assert.equal(accessory.placement, "composer");
 assert.equal(button().children[0].children[0].props.d, "M2 10v4M7 6v12M12 3v18M17 7v10M22 10v4");
 await button().props.onClick();
-assert.match(render().children[2].children[0], /GoModel API key/);
-reset();
-manualEntry();
+assert.match(render().children[2].children[0], /buzz-gomodel-transcribe --set-key/);
+assert.equal(stopped, 0, "no microphone without a key");
+// The next recording sees the new key.
+hasKey = true;
 reset();
 await start();
 feed(16000, 0.004);
@@ -187,13 +189,13 @@ feed(16000, 0.2);
 feed(11000, 0.004);
 assert.equal(requests.length, 0);
 feed(200, 0.004);
-assert.equal(checkRequest(requests[0], "test-key"), 27200);
+assert.equal(await checkRequest(requests[0]), 27200);
 feed(320000, 0.2);
 assert.equal(requests.length, 1);
 await answer(" first ");
 checkButton("Stop and transcribe");
 assert.deepEqual(inserted, ["first"]);
-assert.equal(checkRequest(requests[1], "test-key"), 320000);
+assert.equal(await checkRequest(requests[1]), 320000);
 feed(8001, 0.2);
 button().props.onClick();
 await flush();
@@ -201,7 +203,7 @@ assert.equal(stopped, 1);
 assert.equal(contextsClosed, 2);
 checkButton("Transcription in progress");
 await answer(" second ");
-assert.equal(checkRequest(requests[2], "test-key"), 8001);
+assert.equal(await checkRequest(requests[2]), 8001);
 await answer(" third ");
 assert.deepEqual(inserted, ["first", " second", " third"]);
 assert.equal(focuses, 1);
@@ -210,6 +212,8 @@ await start();
 feed(320000, 0.2);
 feed(320000, 0.2);
 button(1).props.onClick();
+await flush();
+assert.equal(requests[0].kills, 1);
 await answer("cancelled");
 assert.equal(requests.length, 1);
 assert.equal(inserted.length, 3);
@@ -218,10 +222,10 @@ await start();
 await sendLongSegment();
 await answer("keep this");
 feed(320000, 0.2);
-finishRequest({ status: 503, body: "" });
+finishRequest(12);
 await flush();
 assert.equal(inserted.at(-1), "keep this");
-assert.match(render().children[2].children[0], /HTTP 503/);
+assert.match(render().children[2].children[0], /cannot get a transcript/);
 
 await start();
 feed(320000, 0.2);
@@ -230,46 +234,50 @@ await answer("stale");
 assert.equal(inserted.length, 4);
 
 reset();
-const [, pauseForm] = forms();
+const [, , pauseForm] = forms();
 assert.equal(pauseForm.children[0].children[1].props.defaultValue, 700);
 pauseForm.children[0].children[1].props.ref.current = { valueAsNumber: 200 };
 pauseForm.children[1].children[1].props.ref.current = { valueAsNumber: -60 };
 pauseForm.props.onSubmit({ preventDefault() {} });
 
-managedKey = " managed-key\n";
-apply(ctx);
+await apply(ctx);
 reset();
-assert.equal(forms()[1].children[0].children[1].props.defaultValue, 200);
-assert.equal(forms()[1].children[1].children[1].props.defaultValue, -60);
+assert.equal(forms()[2].children[0].children[1].props.defaultValue, 200);
+assert.equal(forms()[2].children[1].children[1].props.defaultValue, -60);
 reset();
 await start();
 feed(16000, 0.2);
 feed(3200, 0.004);
 assert.equal(requests.length, 0);
 feed(3200, 0.0001);
-assert.equal(checkRequest(requests[0], "managed-key"), 22400);
-await answer("managed key");
+assert.equal(await checkRequest(requests[0]), 22400);
+await answer("after the pause");
 button().props.onClick();
 await flush();
-assert.equal(inserted.at(-1), "managed key");
+assert.equal(inserted.at(-1), "after the pause");
 
-reset();
-manualEntry();
+// Each exit code that a person can correct has its own message.
+for (const [code, message] of [
+  [10, /--set-key/], [11, /refused the API key/], [13, /in time/], [18, /refused the recording/], [null, /cannot get/],
+]) {
+  reset();
+  await start();
+  feed(320000, 0.2);
+  finishRequest(code);
+  await flush();
+  assert.match(render().children[2].children[0], message);
+}
 reset();
 await start();
 feed(320000, 0.2);
-assert.equal(checkRequest(requests[0], "test-key"), 32000);
-button(1).props.onClick();
-await answer("discarded override");
+finishRequest(0, "{}");
+await flush();
+assert.match(render().children[2].children[0], /invalid transcript/);
 reset();
-forms()[0].children[3].props.onClick();
-reset();
-await start();
-feed(320000, 0.2);
-assert.equal(checkRequest(requests[0], "managed-key"), 32000);
-button(1).props.onClick();
-await answer("discarded managed key");
-console.log("Live segments, pause settings, request bounds, icons, key sources, cancel, and unmount passed");
+forms();
+await flush();
+assert.equal(forms()[1].children[0], "The GoModel key is ready.");
+console.log("Live segments, pause settings, input bounds, icons, exit codes, cancel, and unmount passed");
 
 const cedar = "f".repeat(64);
 const ash = "a".repeat(64);
@@ -314,13 +322,13 @@ await flush();
 console.log("Channel membership, ambiguous names, and mention insertion passed");
 
 storage.clear();
-apply(ctx);
+await apply(ctx);
 reset();
 inserted = ["existing draft"];
 await start();
 feed(16000, 0.04);
 feed(16000, 0.2);
-assert.equal(checkRequest(requests[0], "managed-key"), 32000);
+assert.equal(await checkRequest(requests[0]), 32000);
 checkButton("Stop and transcribe");
 checkSpinner();
 await answer("provisional at Cedar");
@@ -330,7 +338,7 @@ assert.equal(preview({ ...props, threadRootId: "another-thread" }), undefined);
 assert.deepEqual(inserted, ["existing draft"]);
 
 feed(32000, 0.2);
-assert.equal(checkRequest(requests[1], "managed-key"), 64000);
+assert.equal(await checkRequest(requests[1]), 64000);
 checkSpinner();
 await answer("revised");
 assert.equal(preview(), "revised");
@@ -355,12 +363,12 @@ assert.equal(requests.length, 4);
 await answer("last preview");
 checkSpinner();
 assert.equal(preview(), "last preview");
-assert.ok(checkRequest(requests[4], "managed-key") > 64000);
-finishRequest({ status: 503, body: "" });
+assert.ok(await checkRequest(requests[4]) > 64000);
+finishRequest(12);
 await flush();
 assert.equal(spinner(), false);
 assert.equal(preview(), undefined);
-assert.match(render().children[2].children[0], /HTTP 503/);
+assert.match(render().children[2].children[0], /cannot get a transcript/);
 assert.deepEqual(inserted, ["existing draft", "final ", "@Cedar 1.0 "]);
 
 await start();
@@ -382,7 +390,7 @@ await flush();
 checkButton("Transcription in progress");
 checkSpinner();
 await answer("stopping preview");
-assert.equal(checkRequest(requests[1], "managed-key"), 36000);
+assert.equal(await checkRequest(requests[1]), 36000);
 assert.equal(preview(), "stopping preview");
 checkSpinner();
 await answer("stop final");

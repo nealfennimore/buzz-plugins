@@ -28,10 +28,11 @@
         cargoBuildFlags = [ "--locked" ];
         cargoTestFlags = [ "--locked" ];
       };
-      # The program that contains the plugins and writes the settings into them.
-      program =
-        pkgs:
-        pkgs.rustPlatform.buildRustPackage {
+    in
+    {
+      # The programs in `programs/`. GitHub Actions builds them for each system.
+      packages = eachSystem (pkgs: {
+        buzz-plugins = pkgs.rustPlatform.buildRustPackage {
           inherit (locked) cargoBuildFlags cargoTestFlags;
           pname = "buzz-plugins";
           version = "0.1.0";
@@ -47,34 +48,11 @@
           sourceRoot = "source/programs/buzz-plugins";
           cargoLock.lockFile = ./programs/buzz-plugins/Cargo.lock;
           meta = {
-            description = "Writes the settings of one installation into the plugins";
+            description = "Gives the settings of one installation to the plugins";
             license = nixpkgs.lib.licenses.mit;
             mainProgram = "buzz-plugins";
           };
         };
-    in
-    {
-      # One folder for each plugin, with the settings in it. `plugins` is a
-      # list of plugin names. An empty list renders each plugin.
-      lib.render =
-        {
-          pkgs,
-          settings,
-          plugins ? [ ],
-        }:
-        pkgs.runCommand "buzz-plugins"
-          {
-            nativeBuildInputs = [ (program pkgs) ];
-            settings = builtins.toJSON settings;
-            passAsFile = [ "settings" ];
-          }
-          ''
-            buzz-plugins --settings "$settingsPath" --out "$out" ${nixpkgs.lib.escapeShellArgs plugins}
-          '';
-
-      # The programs in `programs/`. GitHub Actions builds them for each system.
-      packages = eachSystem (pkgs: {
-        buzz-plugins = program pkgs;
 
         buzz-gomodel = pkgs.rustPlatform.buildRustPackage {
           inherit (locked) cargoBuildFlags cargoTestFlags;
@@ -85,7 +63,7 @@
           cargoLock.lockFile = ./programs/buzz-gomodel/Cargo.lock;
           nativeCheckInputs = [ pkgs.cacert ];
           meta = {
-            description = "Gives the gateway keys and the speech to the GoModel plugins";
+            description = "Sends the requests of the GoModel plugins to the gateway";
             license = nixpkgs.lib.licenses.mit;
           };
         };
@@ -111,7 +89,7 @@
       checks = eachSystem (pkgs: rec {
         # All checks in one build.
         default = pkgs.linkFarm "buzz-plugins-checks" {
-          inherit tests privacy render;
+          inherit tests privacy;
           inherit (self.packages.${pkgs.stdenv.hostPlatform.system})
             buzz-gomodel
             buzz-plugins
@@ -129,7 +107,7 @@
             }
             ''
               cd ${self}
-              BUZZ_PLUGINS=${nixpkgs.lib.getExe (program pkgs)} node --test tests/*.test.mjs
+              BUZZ_PLUGINS=${nixpkgs.lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.buzz-plugins} node --test tests/*.test.mjs
               touch "$out"
             '';
 
@@ -147,11 +125,6 @@
               gitleaks dir --no-banner --redact ${self}
               touch "$out"
             '';
-
-        render = self.lib.render {
-          inherit pkgs;
-          settings = builtins.fromJSON (builtins.readFile ./settings.example.json);
-        };
       });
 
       # Reads each commit, not only the files of the last one.

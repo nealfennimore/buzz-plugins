@@ -23,46 +23,41 @@ The seven plugins with "No" are here as examples. [The hosted API](#the-hosted-a
 
 ## Install a plugin
 
-Buzz has no storage for the settings of a plugin. The program `buzz-plugins` thus writes your settings into the plugin files before you install them. The program contains the plugins, so you need no copy of this repository.
+Buzz installs the plugins directly from this repository. A plugin does not contain your settings. When it starts, it runs the program `buzz-plugins`, which reads them from a file on your computer.
 
-1. [Install the programs](#the-programs).
-2. Run `buzz-plugins --init`. It writes the file `~/.config/buzz-plugins/settings.json` with example values. On Windows, `~` is your user folder.
-3. Change the values in the file. [Settings](#settings) explains each one.
-4. Run the program with the names of the plugins that you want:
+1. Install Git. Buzz uses it to read the repository.
+2. [Install the programs](#the-programs).
+3. Run `buzz-plugins --init`. It writes the file `~/.config/buzz-plugins/settings.json` with example values. On Windows, `~` is your user folder.
+4. Change the values in the file. [Settings](#settings) explains each one.
+5. Run `buzz-plugins` with the names of the plugins that you want. It lists each setting that is absent or not correct:
 
    ```sh
    buzz-plugins gomodel-decisions gomodel-dictation
    ```
 
-5. In Buzz Desktop, open **Settings → Plugins → Manage plugins**.
-6. Select **Add**, then **Browse** under **Add from folder**.
-7. Select the folder of one plugin in `~/.config/buzz-plugins/plugins`.
-8. Review the host access, then select **Install plugin**.
+6. For the `gomodel` plugins, [enter the gateway keys](#the-programs-for-a-gomodel-gateway). For the other plugins, [set up `buzz-remote-hosted`](#the-program-buzz-remote-hosted).
+7. In Buzz Desktop, open **Settings → Plugins → Manage plugins** and select **Add**.
+8. Under **Git or GitHub repository**, enter the address of this repository. Enter `plugins` in **Folder**, then select **Find**.
+9. Select a plugin, review the host access, then select **Install plugin**. Do this again for each plugin that you want.
 
-If you change a setting or install a new version of the program:
+If you change a setting, disable and enable the plugins that use it. The programs for the gateway read the settings each time that they run.
 
-1. Run `buzz-plugins` again with the same plugin names.
-2. In **Manage plugins**, select **Update** for each plugin.
+If the settings of a plugin are not correct, the plugin shows each problem. It then runs no other program and sends no request.
 
-If you change `namespace` or `agentTypeId`, the plugin gets a new ID. Buzz does not update such a plugin. Delete the plugin in Buzz, then add it again.
+To install a new version, install the new programs first. Then select **Update** for each plugin in **Manage plugins**.
 
-If a setting is absent, the program lists it and writes no file. It does not write into a plugin folder that has other content. `buzz-plugins --help` shows the options for a different settings file and a different folder.
+### Change from a version with `--out`
 
-If you install a plugin from `plugins/` of this repository, it shows the names of its missing settings. It then runs no command and sends no request.
+An older version of `buzz-plugins` wrote your settings into the plugin files. The plugin IDs of that version started with your `namespace`. The IDs now start with `buzz-plugins`, so Buzz sees different plugins.
 
-Do not select a folder that is a symbolic link. Buzz refuses it. Buzz also records the real path of the folder, so do not select a folder in the Nix store.
+1. Remove `hostedCommand`, `gatewayKeyCommand`, `dictationKeyCommand`, `speechCommand`, `agentTypeId` and `agentTypeTitle` from `settings.json`. Keep your `namespace`, because the names of the saved switches start with it.
+2. Install the new programs.
+3. Run `buzz-gomodel-key --remove-key` and `buzz-gomodel-dictation-key --remove-key` with the old programs, then delete these two programs.
+4. Enter the keys of the new programs.
+5. Delete each old plugin in Buzz, then install the plugins from this repository.
+6. If you use `gomodel-decisions`, select GoModel again in the decision settings of Buzz.
 
-### With Nix
-
-```nix
-inputs.buzz-plugins.lib.render {
-  inherit pkgs;
-  settings = { namespace = "example"; /* ... */ };
-  plugins = [ "gomodel-decisions" ];
-}
-```
-
-The result has one folder for each plugin. Copy it to a permanent folder before you install a plugin from it.
+The record of a hosted agent contains the ID of its plugin. Buzz cannot manage an agent from an old plugin until the record has the new plugin ID `buzz-plugins.hosted-agents` and the new type `hosted`. The agent continues to run.
 
 ## The programs
 
@@ -73,16 +68,16 @@ GitHub Actions builds the programs for Windows, Linux and macOS:
 
 | Program | What it does |
 |---|---|
-| `buzz-plugins` | Writes your settings into the plugins |
+| `buzz-plugins` | Checks your settings, and gives them to the plugins |
 | `buzz-remote-hosted` | Signs the requests to the hosted API |
-| `buzz-gomodel-key` | Prints the gateway key for `gomodel-decisions` and `gomodel-read-aloud` |
-| `buzz-gomodel-dictation-key` | Prints the gateway key for `gomodel-dictation` |
+| `buzz-gomodel-decide` | Asks the decision model for `gomodel-decisions` and `gomodel-read-aloud` |
 | `buzz-gomodel-speak` | Makes the speech for `gomodel-read-aloud` |
+| `buzz-gomodel-transcribe` | Makes the transcript for `gomodel-dictation` |
 
 To install the programs:
 
 1. Download the zip file for your system.
-2. Extract the programs into a folder that is in `PATH`.
+2. Extract the programs into a folder that is in `PATH`. A plugin finds a program only by its name.
 
 The programs have no code signature, so Windows or macOS can show a warning. Compare the SHA-256 of the zip file with `SHA256SUMS` before you permit them.
 
@@ -92,20 +87,14 @@ A plugin needs only the settings that name it.
 
 | Setting | Value | Plugins |
 |---|---|---|
-| `namespace` | The start of each plugin ID and of each `localStorage` key | All |
-| `hostedCommand` | The name of the program that calls the hosted API | The seven plugins with the hosted API |
+| `namespace` | The start of each `localStorage` key. The default is `buzz-plugins` | `gomodel-dictation`, `gomodel-read-aloud` |
 | `hostLabel` | The name of the remote host in messages | The seven plugins with the hosted API |
 | `gatewayOrigin` | The HTTPS origin of the GoModel gateway, with no path | The three `gomodel` plugins |
 | `decisionModel` | The name of the decision model on the gateway | `gomodel-decisions`, `gomodel-read-aloud` |
 | `transcriptionModel` | The name of the transcription model on the gateway | `gomodel-dictation` |
-| `gatewayKeyCommand` | The name of the program that prints the gateway key | `gomodel-decisions`, `gomodel-read-aloud` |
-| `dictationKeyCommand` | The name of the program that prints the gateway key for dictation | `gomodel-dictation` |
-| `speechCommand` | The name of the program that makes speech | `gomodel-read-aloud` |
-| `speechModel` | The name of the speech model on the gateway | The program `buzz-gomodel-speak` |
-| `voices` | An object with the voice of each author | The program `buzz-gomodel-speak` |
+| `speechModel` | The name of the speech model on the gateway | `gomodel-read-aloud` |
+| `voices` | An object with the voice of each author | `gomodel-read-aloud` |
 | `communityHost` | The host name of the relay that the hosted agents use | `hosted-agents` |
-| `agentTypeId` | The ID of the agent type, and the end of the plugin ID | `hosted-agents` |
-| `agentTypeTitle` | The title of the agent type | `hosted-agents` |
 | `operatorPubkey` | Your Nostr public key, as 64 hex characters | `gomodel-read-aloud`, `my-tasks` |
 | `operatorName` | Your name, as people write it in messages and in the ledger | `gomodel-read-aloud`, `my-tasks` |
 | `decisionField` | The field of a ledger task that is `true` if the task needs a decision from you | `my-tasks` |
@@ -122,60 +111,52 @@ In `voices`, the name `default` has the voice for all authors. To give an author
 
 A key of the gateway is not a setting. Do not put a key in the settings file.
 
-## Commands on your computer
+## The programs for a GoModel gateway
 
-Buzz starts each command from `PATH`, with a limit of five seconds for a host command.
+Buzz permits a plugin to send requests only to the addresses in its manifest. The address of your gateway is not in this repository, so the plugins send no request. They give the data to these programs, and the programs send it to `gatewayOrigin`. A plugin never gets a gateway key.
 
-**Key command** (`gatewayKeyCommand`, `dictationKeyCommand`). It prints the gateway key and exits with code 0. If it prints nothing or fails, the plugin reports that it has no key. The dictation plugin also accepts a key in its settings card. It keeps that key in memory only.
+| Program | Standard input | Standard output | Time limit | Model that its key needs |
+|---|---|---|---|---|
+| `buzz-gomodel-decide` | A JSON object with `state` and `questions` | The JSON answer of `/v1/systemone` | 30 seconds | `decisionModel` |
+| `buzz-gomodel-speak` | A text of 1 to 200 characters | A WAV file as base64 | 20 seconds | `speechModel` |
+| `buzz-gomodel-transcribe` | A WAV file as base64 | The JSON answer of `/v1/audio/transcriptions` | 60 seconds | `transcriptionModel` |
 
-**Speech command** (`speechCommand`). Its argument is the public key of the author, or an empty string. It reads the text from standard input. It writes a WAV file as base64 to standard output, with a maximum of 2 MiB before the encoding. The exit codes are:
+The argument of `buzz-gomodel-speak` is the public key of the author. It selects the voice. Each program has its own gateway key, so you can give each key access to only one model.
 
-| Code | Meaning |
-|---|---|
-| 0 | The audio is complete |
-| 10 | The gateway key is missing or invalid |
-| 11 | The gateway rejected the key |
-| 12 | The speech request failed. The plugin splits the text and tries again |
-| 13 | The request timed out |
-| 14 | The audio is larger than 2 MiB |
-| 15 | The gateway returned invalid audio |
-| 16 | The command rejected the text |
-| 17 | The settings of the speech command are missing or invalid |
+To enter the keys:
 
-### The programs for a GoModel gateway
-
-`buzz-gomodel-key`, `buzz-gomodel-dictation-key` and `buzz-gomodel-speak` do these jobs. Each program has its own gateway key, so you can give each key access to only the models that it needs:
-
-| Program | Models that its key needs |
-|---|---|
-| `buzz-gomodel-key` | `decisionModel` |
-| `buzz-gomodel-dictation-key` | `transcriptionModel` |
-| `buzz-gomodel-speak` | `speechModel` |
-
-To set up the programs:
-
-1. [Install the programs](#the-programs).
-2. In `settings.json`, set `gatewayKeyCommand`, `dictationKeyCommand` and `speechCommand` to the names of the programs.
-3. Set `gatewayOrigin`, `speechModel` and `voices`.
-4. Enter the key of each program that you use. The terminal does not show the key:
+1. Run the programs that you use. The terminal does not show the key:
 
    ```sh
-   buzz-gomodel-key --set-key
-   buzz-gomodel-dictation-key --set-key
+   buzz-gomodel-decide --set-key
    buzz-gomodel-speak --set-key
+   buzz-gomodel-transcribe --set-key
    ```
 
-5. Run `buzz-plugins`, and install or update the plugins.
+2. Run each program with `--check`. It prints `ready` if it has a key and its settings. It sends no request.
 
 Windows keeps each key in the Credential Manager. Linux and macOS keep it in `~/.config/<program>/key`, which only you can read. To delete a key, run the program with `--remove-key`.
 
-`buzz-gomodel-speak` reads `~/.config/buzz-plugins/settings.json` each time that it runs. It does not know a different file that you gave to `buzz-plugins --settings`.
-
 To test the speech without Buzz, run `echo hello | buzz-gomodel-speak`. It prints the audio as base64, or the reason of the failure.
+
+The exit codes are:
+
+| Code | Meaning |
+|---|---|
+| 0 | The answer is complete |
+| 10 | The gateway key is missing or invalid |
+| 11 | The gateway rejected the key |
+| 12 | The request failed. The plugin `gomodel-read-aloud` splits the text and tries again |
+| 13 | The request timed out |
+| 14 | The answer is too large. The limit for a WAV file is 2 MiB |
+| 15 | The gateway returned an invalid answer |
+| 16 | The program rejected the input |
+| 17 | The settings are missing or invalid |
+| 18 | The gateway does not accept the request. `buzz-gomodel-speak` uses 12 for this failure |
 
 ## The hosted API
 
-The program in `hostedCommand` reads one JSON object from standard input: `{"op": "<operation>", "body": {}}`. It writes one JSON object to standard output. The object has `"ok": true`, or `"ok": false` with `error` and an optional HTTP `status`. The program must authenticate the operator to your service.
+The seven plugins run the program `buzz-remote-hosted`. It reads one JSON object from standard input: `{"op": "<operation>", "body": {}}`. It writes one JSON object to standard output. The object has `"ok": true`, or `"ok": false` with `error` and an optional HTTP `status`. It authenticates the operator to your service.
 
 | Operation | Used by |
 |---|---|
@@ -187,14 +168,13 @@ The tests in `tests/` show the fields of each answer. `ledger` and `my-tasks` do
 
 ### The program `buzz-remote-hosted`
 
-`programs/buzz-remote-hosted` is a program for `hostedCommand`. It signs each request with [NIP-98](https://github.com/nostr-protocol/nips/blob/master/98.md) and sends the `body` with `POST` to `<service>/hosted/<operation>`. Your service must check the signature, the address, the hash of the body, and the public key.
+The program signs each request with [NIP-98](https://github.com/nostr-protocol/nips/blob/master/98.md) and sends the `body` with `POST` to `<service>/hosted/<operation>`. Your service must check the signature, the address, the hash of the body, and the public key.
 
 To set up the program:
 
 1. [Install the programs](#the-programs).
 2. Run `buzz-remote-hosted --setup https://service.example`, with the address of your service. The program prints the public key of the computer.
 3. Permit that public key in your service.
-4. Set `hostedCommand` to `buzz-remote-hosted`, run `buzz-plugins`, and install or update the plugins.
 
 Each computer has its own key. Windows keeps the key in the Credential Manager. Linux and macOS keep it in `~/.config/buzz-remote-hosted/client.json`, which only you can read. To change the address, run `--setup` again. The key stays the same. To delete the key, run `buzz-remote-hosted --remove-key`.
 

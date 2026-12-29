@@ -1,17 +1,76 @@
-// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
-const SETTINGS = {
-  namespace: "",
-  gatewayOrigin: "",
-  transcriptionModel: "",
-};
+// BEGIN SETTINGS. Each plugin has the same code here.
+/** The settings of this computer, or the problems with them. The program
+ * buzz-plugins reads them from the settings file. */
+async function readSettings(host) {
+  let output;
+  try {
+    output = await host.runCommand("settings");
+  } catch {
+    // The same as no output.
+  }
+  if (output == null) {
+    return { problems: ["The program buzz-plugins did not run, or it is too old. Install the current version."] };
+  }
+  try {
+    const { settings, problems } = JSON.parse(output);
+    if (settings && typeof settings === "object") return { settings };
+    if (Array.isArray(problems) && problems.length) return { problems: problems.map(String) };
+  } catch {
+    // Falls through to the problem below.
+  }
+  return { problems: ["The program buzz-plugins gave an answer that is not valid."] };
+}
+
+/** Replaces the function of a plugin that has no correct settings. */
+function problemsView(h, problems) {
+  return h("div", { role: "alert" },
+    h("p", null, "This plugin does nothing, because its settings are not correct:"),
+    h("ul", null, ...problems.map((problem) => h("li", { key: problem }, problem))),
+    h("p", null, "Correct them. Then disable and enable this plugin."));
+}
 // END SETTINGS
-const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
-const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run buzz-plugins with your settings file, then install the folder that it writes.";
+
+// BEGIN PROGRAM. Each plugin that starts a program has the same code here.
+/** Runs a program to its end, with `input` as its standard input. There is no
+ * `code` if the program did not start, or if `signal` stopped it. */
+function runProgram(host, id, input, signal) {
+  return new Promise((resolve) => {
+    const output = [];
+    let process;
+    const finish = (code) => {
+      signal.removeEventListener("abort", stop);
+      resolve({ code: code ?? undefined, output: output.join("") });
+    };
+    const stop = () => {
+      void process?.kill().catch(() => {});
+      finish();
+    };
+    if (signal.aborted) {
+      finish();
+      return;
+    }
+    signal.addEventListener("abort", stop, { once: true });
+    void (async () => {
+      try {
+        process = await host.spawn(id, { onStdout: (part) => { output.push(part); } });
+        if (signal.aborted) {
+          stop();
+          return;
+        }
+        // A program can end before it reads its input. Its exit code then has
+        // the reason.
+        await process.end(input).catch(() => {});
+        finish(await process.exited);
+      } catch {
+        stop();
+      }
+    })();
+  });
+}
+// END PROGRAM
 
 export const inject = ["conversation", "host", "react", "settingsCards"];
 
-const ENDPOINT = SETTINGS.gatewayOrigin + "/v1/audio/transcriptions";
 const SAMPLE_RATE = 16_000;
 const RECORDING_LIMIT_SECONDS = 300;
 const SEGMENT_FRAMES = SAMPLE_RATE * 20;
@@ -19,8 +78,17 @@ const WINDOW_FRAMES = SAMPLE_RATE / 50;
 const PREVIEW_FRAMES = SAMPLE_RATE * 2;
 const NOISE_WINDOWS = 50;
 const NOISE_MARGIN = 10 ** (6 / 10);
-const PAUSE_KEY = SETTINGS.namespace + ".gomodel-dictation.pause";
 const DEFAULT_PAUSE = { duration: 700, threshold: -36 };
+const NO_KEY = "No GoModel key. Run buzz-gomodel-transcribe --set-key in a terminal.";
+// The exit codes of buzz-gomodel-transcribe that a person can correct.
+const FAILURES = {
+  10: NO_KEY,
+  11: "GoModel refused the API key.",
+  13: "GoModel gave no transcript in time.",
+  15: "GoModel returned an invalid transcript.",
+  17: "The settings of GoModel dictation are not correct. Run buzz-plugins in a terminal.",
+  18: "GoModel refused the recording.",
+};
 const CAPTURE_WORKLET = `
 class DictationCapture extends AudioWorkletProcessor {
   active = true;
@@ -78,9 +146,9 @@ function validPause({ duration, threshold }) {
     Number.isInteger(threshold) && threshold >= -80 && threshold <= -10;
 }
 
-function readPause() {
+function readPause(key) {
   try {
-    const saved = JSON.parse(globalThis.localStorage.getItem(PAUSE_KEY));
+    const saved = JSON.parse(globalThis.localStorage.getItem(key));
     if (saved && validPause(saved)) return saved;
   } catch {
     // The host can disable local storage.
@@ -176,41 +244,13 @@ function pcmWave(samples) {
   return bytes;
 }
 
-function multipart(wave) {
-  // Buzz accepts a UTF-8 string. GoModel's Go multipart parser decodes the
-  // quoted-printable file part before it forwards the WAV to audio.cpp.
-  // Each segment fits below the Buzz 1 MiB limit.
-  const escaped = Array.from({ length: 256 }, (_, byte) =>
-    "=" + byte.toString(16).toUpperCase().padStart(2, "0"),
-  );
-  const lines = [];
-  for (let offset = 0; offset < wave.length; offset += 24) {
-    let line = "";
-    for (const byte of wave.subarray(offset, offset + 24)) line += escaped[byte];
-    lines.push(line);
+function base64(bytes) {
+  let text = "";
+  // A call has a limit for the number of its arguments.
+  for (let offset = 0; offset < bytes.length; offset += 32768) {
+    text += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
   }
-  const boundary = "buzz-" + crypto.randomUUID();
-  return {
-    contentType: "multipart/form-data; boundary=" + boundary,
-    body: [
-      "--" + boundary,
-      'Content-Disposition: form-data; name="model"',
-      "",
-      SETTINGS.transcriptionModel,
-      "--" + boundary,
-      'Content-Disposition: form-data; name="response_format"',
-      "",
-      "json",
-      "--" + boundary,
-      'Content-Disposition: form-data; name="file"; filename="dictation.wav"',
-      "Content-Type: audio/wav",
-      "Content-Transfer-Encoding: quoted-printable",
-      "",
-      lines.join("=\r\n"),
-      "--" + boundary + "--",
-      "",
-    ].join("\r\n"),
-  };
+  return btoa(text);
 }
 
 function stopMicrophone(session) {
@@ -280,16 +320,17 @@ function destinationKey({ scope, channelId, threadRootId }) {
   return JSON.stringify([scope, channelId, threadRootId]);
 }
 
-export function apply(ctx) {
+export async function apply(ctx) {
   const { createElement: h, useEffect, useRef, useState, useSyncExternalStore } = ctx.react;
-  // Without its settings, the plugin shows only a card with their names.
-  if (MISSING.length) {
+  const { settings, problems } = await readSettings(ctx.host);
+  if (problems) {
     ctx.settingsCards.register({
       id: "dictation", title: "GoModel dictation",
-      component: () => h("p", { role: "alert" }, MISSING_TEXT),
+      component: () => problemsView(h, problems),
     });
     return;
   }
+  const PAUSE_KEY = settings.namespace + ".gomodel-dictation.pause";
   const sessions = new Map();
   const previewListeners = new Set();
   function subscribePreview(listener) {
@@ -321,53 +362,34 @@ export function apply(ctx) {
       }))),
     );
   }
-  let manualKey = "";
-  let managedKey = "";
-  let pause = readPause();
-  const managedKeyReady = Promise.resolve()
-    .then(() => ctx.host.runCommand("key"))
-    .then((output) => {
-      managedKey = typeof output === "string" ? output.trim() : "";
-    }, () => {});
+  let pause = readPause(PAUSE_KEY);
+  // Asks the program if it has a key. The program gives no key to the plugin.
+  let ready = false;
+  const check = async () => {
+    try {
+      ready = await ctx.host.runCommand("check") != null;
+    } catch {
+      ready = false;
+    }
+    return ready;
+  };
+  const checked = check();
 
   function Settings({ active }) {
-    const [managed, setManaged] = useState(Boolean(managedKey));
-    const [manual, setManual] = useState(Boolean(manualKey));
+    const [keyStatus, setKeyStatus] = useState("Looking for the GoModel key…");
     const [pauseStatus, setPauseStatus] = useState("");
-    const field = useRef(null);
     const duration = useRef(null);
     const threshold = useRef(null);
     useEffect(() => {
       let mounted = true;
-      void managedKeyReady.then(() => {
-        if (mounted) setManaged(Boolean(managedKey));
+      void check().then((found) => {
+        if (mounted) setKeyStatus(found ? "The GoModel key is ready." : NO_KEY);
       });
       return () => { mounted = false; };
     }, []);
-    return h("div", null, h("form", {
-      onSubmit: (event) => {
-        event.preventDefault();
-        if (!active()) return;
-        manualKey = field.current.value.trim();
-        field.current.value = "";
-        setManual(Boolean(manualKey));
-      },
-    },
-    h("p", null, `Use a GoModel key with access to ${SETTINGS.transcriptionModel}. ` +
-      "Buzz keeps a manual key for this plugin session."),
-    h("label", null, "GoModel API key", h("input", {
-      ref: field, type: "password", autoComplete: "off", required: true,
-    })),
-    h("button", { type: "submit" }, "Use key"),
-    manual && h("button", {
-      type: "button",
-      onClick: () => {
-        if (!active()) return;
-        manualKey = "";
-        setManual(false);
-      },
-    }, "Clear manual key"),
-    h("p", { role: "status" }, manual ? "Manual key set." : managed ? "Managed key available." : "No key set.")),
+    return h("div", null,
+    h("p", null, `Sends the audio to ${settings.gatewayOrigin} with the model ${settings.transcriptionModel}.`),
+    h("p", { role: "status" }, keyStatus),
     h("form", {
       onSubmit: (event) => {
         event.preventDefault();
@@ -424,6 +446,7 @@ export function apply(ctx) {
       if (!session) return;
       pending.current = null;
       sessions.delete(destination);
+      session.controller.abort();
       setPreview(session, "");
       closeCapture(session);
       session.queue.length = 0;
@@ -446,22 +469,13 @@ export function apply(ctx) {
       setError(message);
     }
 
-    async function requestTranscript(samples, key) {
-      const request = multipart(pcmWave(samples));
-      const response = await ctx.host.request({
-        url: ENDPOINT,
-        method: "POST",
-        headers: { Authorization: "Bearer " + key, "Content-Type": request.contentType },
-        body: request.body,
-        timeoutMs: 60_000,
-      });
-      if (response.status === 401 || response.status === 403) {
-        return { error: "GoModel refused the API key." };
+    async function requestTranscript(samples, signal) {
+      const { code, output } = await runProgram(ctx.host, "transcribe", base64(pcmWave(samples)), signal);
+      if (code !== 0) {
+        if (code === 10) ready = false;
+        return { error: FAILURES[code] ?? "Buzz cannot get a transcript from GoModel." };
       }
-      if (response.status < 200 || response.status >= 300) {
-        return { error: `GoModel returned HTTP ${response.status}.` };
-      }
-      const result = JSON.parse(response.body);
+      const result = JSON.parse(output);
       if (typeof result?.text !== "string") return { error: "GoModel returned an invalid transcript." };
       return { text: result.text.trim() };
     }
@@ -478,7 +492,7 @@ export function apply(ctx) {
         previewSamples = undefined;
         let result;
         try {
-          result = await requestTranscript(samples, session.key);
+          result = await requestTranscript(samples, session.controller.signal);
         } catch {
           result = { error: "Buzz cannot get a transcript from GoModel." };
         }
@@ -537,7 +551,9 @@ export function apply(ctx) {
         setError("Microphone capture is unavailable in this Buzz window.");
         return;
       }
-      const session = { queue: [], preview: "", sending: false, inserted: false, ended: false, stopping: false };
+      const session = {
+        controller: new AbortController(), queue: [], preview: "", sending: false, inserted: false, ended: false, stopping: false,
+      };
       pending.current = session;
       sessions.set(destination, session);
       setError("");
@@ -547,11 +563,11 @@ export function apply(ctx) {
         const context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: "interactive" });
         session.context = context;
         const resumed = context.resume().then(() => true, () => false);
-        if (!manualKey) await managedKeyReady;
+        await checked;
+        const hasKey = ready || await check();
         if (pending.current !== session) return;
-        session.key = manualKey || managedKey;
-        if (!session.key) {
-          finish(session, "Set a GoModel API key in GoModel dictation settings.");
+        if (!hasKey) {
+          finish(session, NO_KEY);
           return;
         }
         if (context.sampleRate !== SAMPLE_RATE || !context.audioWorklet) {

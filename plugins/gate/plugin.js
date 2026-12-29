@@ -1,12 +1,34 @@
-// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
-const SETTINGS = {
-  hostedCommand: "",
-  hostLabel: "",
-};
+// BEGIN SETTINGS. Each plugin has the same code here.
+/** The settings of this computer, or the problems with them. The program
+ * buzz-plugins reads them from the settings file. */
+async function readSettings(host) {
+  let output;
+  try {
+    output = await host.runCommand("settings");
+  } catch {
+    // The same as no output.
+  }
+  if (output == null) {
+    return { problems: ["The program buzz-plugins did not run, or it is too old. Install the current version."] };
+  }
+  try {
+    const { settings, problems } = JSON.parse(output);
+    if (settings && typeof settings === "object") return { settings };
+    if (Array.isArray(problems) && problems.length) return { problems: problems.map(String) };
+  } catch {
+    // Falls through to the problem below.
+  }
+  return { problems: ["The program buzz-plugins gave an answer that is not valid."] };
+}
+
+/** Replaces the function of a plugin that has no correct settings. */
+function problemsView(h, problems) {
+  return h("div", { role: "alert" },
+    h("p", null, "This plugin does nothing, because its settings are not correct:"),
+    h("ul", null, ...problems.map((problem) => h("li", { key: problem }, problem))),
+    h("p", null, "Correct them. Then disable and enable this plugin."));
+}
 // END SETTINGS
-const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
-const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run buzz-plugins with your settings file, then install the folder that it writes.";
 
 function ageLabel(seconds) {
   if (seconds < 60) return `${Math.floor(seconds)}s`;
@@ -78,15 +100,15 @@ const ICON = "data:image/svg+xml," + encodeURIComponent(
 
 export const inject = ["host", "navigation", "pages", "react", "relay"];
 
-export function apply(ctx) {
+export async function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
 
-  // Without its settings, the plugin shows their names and calls nothing.
-  if (MISSING.length) {
+  const { settings, problems } = await readSettings(ctx.host);
+  if (problems) {
     ctx.pages.register({
       id: "gate", title: "Gate", primary: true, icon: ICON,
-      component: () => h("p", { role: "alert" }, MISSING_TEXT),
+      component: () => problemsView(h, problems),
     });
     return;
   }
@@ -134,15 +156,15 @@ export function apply(ctx) {
     const output = await ctx.host.runCommand("hosted", JSON.stringify({
       op: "view", body,
     }));
-    if (output == null) throw new Error(`${SETTINGS.hostedCommand} did not run.`);
+    if (output == null) throw new Error("buzz-remote-hosted did not run.");
     let response;
     try {
       response = JSON.parse(output);
     } catch {
-      throw new Error(`${SETTINGS.hostedCommand} returned invalid JSON.`);
+      throw new Error("buzz-remote-hosted returned invalid JSON.");
     }
     if (response?.ok !== true) {
-      throw new Error(response?.error || `${SETTINGS.hostLabel} refused the request.`);
+      throw new Error(response?.error || `${settings.hostLabel} refused the request.`);
     }
     return response;
   }
@@ -150,7 +172,7 @@ export function apply(ctx) {
   async function readViews() {
     const { repos } = await requestView({ name: "ledgers" });
     if (!Array.isArray(repos) || repos.some((name) => typeof name !== "string")) {
-      throw new Error(`${SETTINGS.hostLabel} returned an invalid repository list.`);
+      throw new Error(`${settings.hostLabel} returned an invalid repository list.`);
     }
     return Promise.all(repos.map(async (name) => {
       try {
@@ -166,7 +188,7 @@ export function apply(ctx) {
     if (!Number.isFinite(response.now) || (response.view !== null &&
         (!Number.isFinite(response.view?.pass_at) || !Array.isArray(response.view?.prs) ||
          !Array.isArray(response.view?.merged)))) {
-      throw new Error(`${SETTINGS.hostLabel} returned an invalid Gate view.`);
+      throw new Error(`${settings.hostLabel} returned an invalid Gate view.`);
     }
     return response;
   }

@@ -6,9 +6,9 @@
 
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { rendered } from "./rendered.mjs";
+import { configured, settings } from "./plugins.mjs";
 
-const { apply, createRestarts } = await rendered("attention");
+const { apply, createRestarts } = await configured("attention");
 const closers = [];
 after(() => { for (const close of closers) close(); });
 
@@ -88,7 +88,7 @@ async function open(answers) {
   let component;
   let turn = 0;
 
-  apply({
+  await apply({
     react: {
       createElement,
       Fragment: "Fragment",
@@ -297,7 +297,7 @@ function fakeClock() {
 }
 
 function newStore(host, clock, options = {}) {
-  return createRestarts(host.call, {
+  return createRestarts(host.call, settings.hostLabel, {
     pollMs: 2000,
     waitMs: 60000,
     now: clock.now,

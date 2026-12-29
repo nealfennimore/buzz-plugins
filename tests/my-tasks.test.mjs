@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { rendered, settings } from "./rendered.mjs";
+import { configured, settings } from "./plugins.mjs";
 
-const { apply } = await rendered("my-tasks");
+const { apply } = await configured("my-tasks");
 // The timers of each page stop here, also when an assertion fails.
 const closers = [];
 after(() => { for (const close of closers) close(); });
@@ -38,7 +38,7 @@ async function page(snapshot, views) {
   let cursor = 0;
   let effect;
   let component;
-  apply({
+  await apply({
     relay: { snapshot: () => snapshot },
     react: {
       createElement: (type, props, ...children) => ({ type, props, children }),

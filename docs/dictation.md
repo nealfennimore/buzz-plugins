@@ -1,22 +1,14 @@
 # GoModel dictation
 
-Buzz Desktop sends audio to GoModel as you speak. The plugin shows interim text above the draft and inserts each final transcript at the caret. The microphone stays active for up to five minutes. The plugin keeps the audio in memory and creates no media files or attachments.
+The plugin gives your audio to the program `buzz-gomodel-transcribe` as you speak, and the program sends it to GoModel. The plugin shows interim text above the draft and inserts each final transcript at the caret. The microphone stays active for up to five minutes. The plugin keeps the audio in memory and creates no media files or attachments.
 
 ## Set up
 
-1. Render and install the plugin as the [README](../README.md#install-a-plugin) shows.
-2. If you use a key command, put it on the `PATH` of Buzz Desktop. This repository has [a program for it](../README.md#the-programs-for-a-gomodel-gateway).
-3. Restart Buzz Desktop.
-4. Open **GoModel dictation** in Settings.
-5. If you use a key command, check that Settings shows **Managed key available**.
+1. Install the plugin as the [README](../README.md#install-a-plugin) shows.
+2. Open **GoModel dictation** in Settings.
+3. Check that Settings shows **The GoModel key is ready.**
 
-## Use a manual key
-
-1. Open **GoModel dictation** in Settings.
-2. Enter a GoModel key with access to the model in `transcriptionModel`.
-3. Select **Use key**.
-
-A manual key takes precedence for the current plugin session. **Clear manual key** restores the managed key if one is available.
+If there is no key, run `buzz-gomodel-transcribe --set-key` in a terminal. The next recording uses the new key. The key must have access to the model in `transcriptionModel`.
 
 ## Dictate a message
 

@@ -1,13 +1,22 @@
 {
-  "id": "example.attention",
+  "id": "buzz-plugins.attention",
   "name": "Attention",
   "apiVersion": 1,
   "description": "Read the attention queues of the hosted agents. Pause or resume an owner or an interest, and restart an agent.",
   "host": {
     "commands": [
       {
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "attention"
+        ],
+        "maxOutputBytes": 65536
+      },
+      {
         "id": "hosted",
-        "program": "hosted-agents-client",
+        "program": "buzz-remote-hosted",
         "args": [],
         "maxInputBytes": 8192,
         "maxOutputBytes": 1048576

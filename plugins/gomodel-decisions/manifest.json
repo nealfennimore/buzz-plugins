@@ -1,19 +1,33 @@
 {
-  "id": "example.gomodel-decisions",
+  "id": "buzz-plugins.gomodel-decisions",
   "name": "GoModel decisions",
   "apiVersion": 1,
   "description": "Answer the decisions of Buzz with Kev through GoModel.",
   "host": {
     "commands": [
       {
-        "id": "key",
-        "program": "gateway-key",
-        "args": [],
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "gomodel-decisions"
+        ],
+        "maxOutputBytes": 65536
+      },
+      {
+        "id": "check",
+        "program": "buzz-gomodel-decide",
+        "args": [
+          "--check"
+        ],
         "maxOutputBytes": 1024
       }
     ],
-    "networkOrigins": [
-      "https://gateway.example.org"
+    "processes": [
+      {
+        "id": "decide",
+        "program": "buzz-gomodel-decide"
+      }
     ]
   }
 }

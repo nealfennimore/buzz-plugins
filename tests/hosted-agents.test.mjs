@@ -5,9 +5,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { rendered, settings } from "./rendered.mjs";
+import { configured, settings } from "./plugins.mjs";
 
-const { apply } = await rendered("hosted-agents");
+const { apply } = await configured("hosted-agents");
 
 const COMMUNITY = `wss://${settings.communityHost}`;
 const PUBKEY = "a".repeat(64);
@@ -37,7 +37,7 @@ const flush = async () => {
 
 // Loads the plugin with a fake host command. Each answer is the object of
 // the next call, or a string.
-function load(answers) {
+async function load(answers) {
   const calls = [];
   const state = [];
   let cursor = 0;
@@ -45,7 +45,7 @@ function load(answers) {
   let type = null;
   let turn = 0;
 
-  apply({
+  await apply({
     react: {
       createElement,
       Fragment: "Fragment",
@@ -68,7 +68,7 @@ function load(answers) {
         return typeof output === "string" ? output : JSON.stringify(output);
       },
     },
-    pages: { register: (definition) => { assert.fail(`the rendered plugin registered a page: ${definition.id}`); } },
+    pages: { register: (definition) => { assert.fail(`the plugin registered a page: ${definition.id}`); } },
     agents: { register: (definition) => { type = definition; } },
   });
 
@@ -95,7 +95,7 @@ const provisionArgs = (changes = {}) => ({
 });
 
 test("the agent type reads the setups and shows them", async () => {
-  const plugin = load([{ ok: true, setups: ["solo", "second"] }]);
+  const plugin = await load([{ ok: true, setups: ["solo", "second"] }]);
   const first = plugin.create();
   assert.deepEqual(plugin.calls, [], "the call starts in the effect");
   assert.match(textOf(first.tree), /Reading the setups on the agent host/);
@@ -108,7 +108,7 @@ test("the agent type reads the setups and shows them", async () => {
 });
 
 test("a failed setups request shows the error", async () => {
-  const plugin = load([{ ok: false, error: "service down", status: 500 }]);
+  const plugin = await load([{ ok: false, error: "service down", status: 500 }]);
   plugin.create().run();
   await flush();
   assert.deepEqual(
@@ -118,7 +118,7 @@ test("a failed setups request shows the error", async () => {
 });
 
 test("provision sends the setup, the request, the name and the picture", async () => {
-  const plugin = load([{ ok: true, pubkey: PUBKEY }]);
+  const plugin = await load([{ ok: true, pubkey: PUBKEY }]);
   const result = await plugin.type.remote.provision(provisionArgs());
   assert.deepEqual(plugin.calls, [{
     op: "provision",
@@ -128,7 +128,7 @@ test("provision sends the setup, the request, the name and the picture", async (
 });
 
 test("provision refuses an empty setup and another community before it calls the host", async () => {
-  const plugin = load([{ ok: true, pubkey: PUBKEY }]);
+  const plugin = await load([{ ok: true, pubkey: PUBKEY }]);
   await assert.rejects(
     () => plugin.type.remote.provision(provisionArgs({ config: { setup: "", request: "request-1" } })),
     /Choose a setup on the agent host/,
@@ -141,7 +141,7 @@ test("provision refuses an empty setup and another community before it calls the
 });
 
 test("activate sends the pubkey, the name, the auth and the picture from provision", async () => {
-  const plugin = load([{ ok: true, pubkey: PUBKEY }, { ok: true }]);
+  const plugin = await load([{ ok: true, pubkey: PUBKEY }, { ok: true }]);
   await plugin.type.remote.provision(provisionArgs());
   await plugin.type.remote.activate({
     pubkey: PUBKEY, name: "builder", community: COMMUNITY, auth: { event: "signed" },
@@ -153,7 +153,7 @@ test("activate sends the pubkey, the name, the auth and the picture from provisi
 });
 
 test("activate without a picture from provision sends none", async () => {
-  const plugin = load([{ ok: true, pubkey: PUBKEY }, { ok: true }]);
+  const plugin = await load([{ ok: true, pubkey: PUBKEY }, { ok: true }]);
   await plugin.type.remote.provision(provisionArgs({ picture: null }));
   await plugin.type.remote.activate({ pubkey: PUBKEY, name: "builder", community: COMMUNITY });
   assert.deepEqual(plugin.calls[1], {
@@ -163,7 +163,7 @@ test("activate without a picture from provision sends none", async () => {
 });
 
 test("profile sends the name and the picture", async () => {
-  const plugin = load([{ ok: true }]);
+  const plugin = await load([{ ok: true }]);
   await plugin.type.remote.profile({ pubkey: PUBKEY, name: "builder", picture: PICTURE, community: COMMUNITY });
   assert.deepEqual(plugin.calls, [{
     op: "profile",
@@ -172,13 +172,13 @@ test("profile sends the name and the picture", async () => {
 });
 
 test("remove sends the pubkey", async () => {
-  const plugin = load([{ ok: true }]);
+  const plugin = await load([{ ok: true }]);
   await plugin.type.remote.remove({ pubkey: PUBKEY });
   assert.deepEqual(plugin.calls, [{ op: "remove", body: { pubkey: PUBKEY } }]);
 });
 
 test("a refusal of the host command reaches the caller with its status", async () => {
-  const plugin = load([{ ok: false, error: "no agent of the caller has this pubkey", status: 404 }]);
+  const plugin = await load([{ ok: false, error: "no agent of the caller has this pubkey", status: 404 }]);
   await assert.rejects(
     () => plugin.type.remote.remove({ pubkey: PUBKEY }),
     (err) => err.message === "no agent of the caller has this pubkey" && err.status === 404,
@@ -186,19 +186,19 @@ test("a refusal of the host command reaches the caller with its status", async (
 });
 
 test("a host command with no JSON reports the output", async () => {
-  const plugin = load(["not json"]);
+  const plugin = await load(["not json"]);
   await assert.rejects(
     () => plugin.type.remote.remove({ pubkey: PUBKEY }),
-    /hosted-agents-client answered with no JSON: not json/,
+    /buzz-remote-hosted answered with no JSON: not json/,
   );
 });
 
-test("the default config has an empty setup and a new request ID", () => {
-  const plugin = load([{ ok: true }]);
+test("the default config has an empty setup and a new request ID", async () => {
+  const plugin = await load([{ ok: true }]);
   const config = plugin.type.defaults().config;
   assert.equal(config.setup, "");
   assert.match(config.request, /^[0-9a-f-]{36}$/);
   assert.notEqual(plugin.type.defaults().config.request, config.request);
-  assert.equal(plugin.type.summary({ config: { setup: "solo" } }), "agent-host · solo");
-  assert.equal(plugin.type.summary({}), "agent-host");
+  assert.equal(plugin.type.summary({ config: { setup: "solo" } }), "Hosted agent · solo");
+  assert.equal(plugin.type.summary({}), "Hosted agent");
 });

@@ -5,14 +5,14 @@
 // once. The check renders each answer of the proxy and asserts on the tree.
 
 import assert from "node:assert/strict";
-import { rendered } from "./rendered.mjs";
+import { configured } from "./plugins.mjs";
 
 
 // No interval may keep the process alive. The plugin polls every 30 seconds.
 globalThis.setInterval = () => 0;
 globalThis.clearInterval = () => {};
 
-const { apply } = await rendered("deployments");
+const { apply } = await configured("deployments");
 
 // Elements are { type, props, children }. Strings are text nodes.
 function createElement(type, props, ...children) {
@@ -92,7 +92,7 @@ async function page(answer) {
     },
     pages: { register: (value) => { registered = value; } },
   };
-  apply(ctx);
+  await apply(ctx);
   assert.ok(registered, "the plugin registers a page");
   render(registered.component);
   const effects = state.effects;

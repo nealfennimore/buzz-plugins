@@ -1,15 +1,73 @@
-// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
-const SETTINGS = {
-  namespace: "",
-  gatewayOrigin: "",
-  decisionModel: "",
-  operatorPubkey: "",
-  operatorName: "",
-};
+// BEGIN SETTINGS. Each plugin has the same code here.
+/** The settings of this computer, or the problems with them. The program
+ * buzz-plugins reads them from the settings file. */
+async function readSettings(host) {
+  let output;
+  try {
+    output = await host.runCommand("settings");
+  } catch {
+    // The same as no output.
+  }
+  if (output == null) {
+    return { problems: ["The program buzz-plugins did not run, or it is too old. Install the current version."] };
+  }
+  try {
+    const { settings, problems } = JSON.parse(output);
+    if (settings && typeof settings === "object") return { settings };
+    if (Array.isArray(problems) && problems.length) return { problems: problems.map(String) };
+  } catch {
+    // Falls through to the problem below.
+  }
+  return { problems: ["The program buzz-plugins gave an answer that is not valid."] };
+}
+
+/** Replaces the function of a plugin that has no correct settings. */
+function problemsView(h, problems) {
+  return h("div", { role: "alert" },
+    h("p", null, "This plugin does nothing, because its settings are not correct:"),
+    h("ul", null, ...problems.map((problem) => h("li", { key: problem }, problem))),
+    h("p", null, "Correct them. Then disable and enable this plugin."));
+}
 // END SETTINGS
-const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
-const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run buzz-plugins with your settings file, then install the folder that it writes.";
+
+// BEGIN PROGRAM. Each plugin that starts a program has the same code here.
+/** Runs a program to its end, with `input` as its standard input. There is no
+ * `code` if the program did not start, or if `signal` stopped it. */
+function runProgram(host, id, input, signal) {
+  return new Promise((resolve) => {
+    const output = [];
+    let process;
+    const finish = (code) => {
+      signal.removeEventListener("abort", stop);
+      resolve({ code: code ?? undefined, output: output.join("") });
+    };
+    const stop = () => {
+      void process?.kill().catch(() => {});
+      finish();
+    };
+    if (signal.aborted) {
+      finish();
+      return;
+    }
+    signal.addEventListener("abort", stop, { once: true });
+    void (async () => {
+      try {
+        process = await host.spawn(id, { onStdout: (part) => { output.push(part); } });
+        if (signal.aborted) {
+          stop();
+          return;
+        }
+        // A program can end before it reads its input. Its exit code then has
+        // the reason.
+        await process.end(input).catch(() => {});
+        finish(await process.exited);
+      } catch {
+        stop();
+      }
+    })();
+  });
+}
+// END PROGRAM
 
 export const inject = ["accountActions", "conversation", "host", "react", "relay", "settingsCards"];
 
@@ -20,10 +78,6 @@ export const MIN_SPLIT = 50;
 const MAX_WAV = 2 * 1024 * 1024;
 const MAX_ENCODED = 4 * Math.ceil(MAX_WAV / 3);
 const DEADLINE_MS = 20_000;
-export const OPERATOR = SETTINGS.operatorPubkey;
-const OPERATOR_NAME = SETTINGS.operatorName;
-export const AUTO_KEY = SETTINGS.namespace + ".gomodel-read-aloud.auto";
-export const MASTER_KEY = SETTINGS.namespace + ".gomodel-read-aloud.enabled";
 export const OFF_NOTICE = "Read aloud is off. Turn it on in Settings → Buzz → Read aloud.";
 const SEEN_LIMIT = 500;
 const PENDING_LIMIT = 1024;
@@ -250,8 +304,8 @@ export function splitHalf(text) {
 }
 
 const helperErrors = {
-  10: "The managed GoModel key is missing or invalid.",
-  11: "GoModel rejected the managed key.",
+  10: "No GoModel key. Run buzz-gomodel-speak --set-key in a terminal.",
+  11: "GoModel refused the API key.",
   12: "GoModel speech failed.",
   13: "GoModel speech timed out.",
   14: "The speech response exceeds 2 MiB.",
@@ -420,16 +474,13 @@ function eventContent(event) {
   }
 }
 
-export const DECISIONS_KEY = SETTINGS.namespace + ".gomodel-read-aloud.decisions";
-export const KEV_ENDPOINT = SETTINGS.gatewayOrigin + "/v1/systemone";
-export const KEV_MODEL = SETTINGS.decisionModel;
 // A sentence plays if Kev gives it at least this probability of yes.
 export const DECISION_THRESHOLD = 0.7;
 // Deadline for all Kev requests of one message. It starts when the message reaches the front of the Kev chain.
 export const KEV_DEADLINE_MS = 5000;
 // Kev requests in flight at one time, for all messages.
 export const KEV_CONCURRENCY = 4;
-export const KEV_QUESTION = `The reader is ${OPERATOR_NAME}, the owner. Does this sentence ask ${OPERATOR_NAME} to make a decision, ` +
+export const kevQuestion = (name) => `The reader is ${name}, the owner. Does this sentence ask ${name} to make a decision, ` +
   "answer a question, approve something, or take an action himself?";
 const MAX_NAME = 64;
 
@@ -459,16 +510,22 @@ function limiter(limit) {
   });
 }
 
-export function apply(ctx) {
+export async function apply(ctx) {
   const { createElement: h, useEffect, useRef, useSyncExternalStore } = ctx.react;
-  // Without its settings, the plugin shows only a card with their names.
-  if (MISSING.length) {
+  const { settings, problems } = await readSettings(ctx.host);
+  if (problems) {
     ctx.settingsCards.register({
       id: "read-aloud", group: "App", title: "Read aloud",
-      component: () => h("p", { role: "alert" }, MISSING_TEXT),
+      component: () => problemsView(h, problems),
     });
     return;
   }
+  const { decisionModel: KEV_MODEL, operatorPubkey: OPERATOR, operatorName: OPERATOR_NAME } = settings;
+  const STORED = settings.namespace + ".gomodel-read-aloud.";
+  const AUTO_KEY = STORED + "auto";
+  const MASTER_KEY = STORED + "enabled";
+  const DECISIONS_KEY = STORED + "decisions";
+  const KEV_QUESTION = kevQuestion(OPERATOR_NAME);
   const listeners = new Set();
   // `manual` is a toolbar read. `auto` is the queue item that plays now.
   let manual, auto, status, dismissError, binding, boundScope, warned;
@@ -485,55 +542,21 @@ export function apply(ctx) {
     switches = { ...switches, ...next };
     for (const listener of switchListeners) listener();
   }
-  // Kev filter for automatic mentions. The GoModel key stays in memory only.
-  // undefined: not read yet. null: the host command gave no key.
-  let kevKey, kevKeyReading;
+  // Kev filter for automatic mentions.
   const kevSlot = limiter(KEV_CONCURRENCY);
   // Messages go to Kev one at a time, in arrival order.
   let kevChain = Promise.resolve();
 
-  function readKevKey() {
-    kevKeyReading ??= Promise.resolve()
-      .then(() => ctx.host.runCommand("key"))
-      .then(output => (typeof output === "string" ? output.trim() : "") || null, () => null)
-      .then(value => {
-        kevKey = value;
-        kevKeyReading = undefined;
-        return value;
-      });
-    return kevKeyReading;
-  }
-
   /** The probability of yes for one sentence. Throws on any failure. */
-  async function askKev(sentence, deadline, signal) {
+  async function askKev(sentence, signal) {
     // A task that waited for a slot does nothing after its item stopped.
     signal.throwIfAborted();
-    const apiKey = kevKey ?? await readKevKey();
-    if (!apiKey) throw new Error("No GoModel key for Kev.");
-    signal.throwIfAborted();
-    const timeoutMs = deadline - Date.now();
-    if (timeoutMs <= 0) throw new Error("Kev timed out.");
-    const response = await ctx.host.request({
-      url: KEV_ENDPOINT,
-      method: "POST",
-      headers: {
-        authorization: "Bearer " + apiKey,
-        "content-type": "application/json",
-        accept: "application/json",
-      },
-      body: JSON.stringify({
-        model: KEV_MODEL,
-        state: sentence,
-        questions: { decision: { type: "noul", instructions: KEV_QUESTION } },
-      }),
-      timeoutMs,
-    });
-    if (response?.status !== 200) {
-      // The key can change on this computer. Read it again next time.
-      if (response?.status === 401 || response?.status === 403) kevKey = undefined;
-      throw new Error("Kev returned HTTP " + response?.status + ".");
-    }
-    const answer = JSON.parse(response.body)?.answers?.decision;
+    const { code, output } = await runProgram(ctx.host, "decide", JSON.stringify({
+      state: sentence,
+      questions: { decision: { type: "noul", instructions: KEV_QUESTION } },
+    }), signal);
+    if (code !== 0) throw new Error(`buzz-gomodel-decide failed with the exit code ${code}.`);
+    const answer = JSON.parse(output)?.answers?.decision;
     const probability = answer?.noul ?? answer?.probability;
     if (typeof probability !== "number" || !(probability >= 0 && probability <= 1)) {
       throw new Error("Kev returned an invalid answer.");
@@ -543,12 +566,11 @@ export function apply(ctx) {
 
   /** The text to speak for a mention: the sentences that pass, the no-decision line, or the full text if Kev fails. */
   async function selectDecisions(item, signal) {
-    const deadline = Date.now() + KEV_DEADLINE_MS;
     let timer, onAbort;
     const late = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error("Kev timed out.")), KEV_DEADLINE_MS);
     });
-    // An abort ends the wait at once. Requests in flight finish, but their answers are not used.
+    // An abort ends the wait at once and stops the programs that run.
     const stopped = new Promise((_, reject) => {
       onAbort = () => reject(signal.reason);
       signal.addEventListener("abort", onAbort, { once: true });
@@ -562,7 +584,7 @@ export function apply(ctx) {
       signal.throwIfAborted();
       const spoken = item.sentences.filter(sentence => /[\p{L}\p{N}]/u.test(sentence));
       const all = Promise.all(spoken.map(sentence =>
-        kevSlot(() => askKev(sentence, deadline, signal).catch(failed))));
+        kevSlot(() => askKev(sentence, signal).catch(failed))));
       all.catch(() => {});
       stopped.catch(() => {});
       const scores = await Promise.race([all, late, stopped]);

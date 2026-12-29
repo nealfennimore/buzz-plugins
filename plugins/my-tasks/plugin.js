@@ -1,15 +1,34 @@
-// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
-const SETTINGS = {
-  hostedCommand: "",
-  hostLabel: "",
-  operatorPubkey: "",
-  operatorName: "",
-  decisionField: "",
-};
+// BEGIN SETTINGS. Each plugin has the same code here.
+/** The settings of this computer, or the problems with them. The program
+ * buzz-plugins reads them from the settings file. */
+async function readSettings(host) {
+  let output;
+  try {
+    output = await host.runCommand("settings");
+  } catch {
+    // The same as no output.
+  }
+  if (output == null) {
+    return { problems: ["The program buzz-plugins did not run, or it is too old. Install the current version."] };
+  }
+  try {
+    const { settings, problems } = JSON.parse(output);
+    if (settings && typeof settings === "object") return { settings };
+    if (Array.isArray(problems) && problems.length) return { problems: problems.map(String) };
+  } catch {
+    // Falls through to the problem below.
+  }
+  return { problems: ["The program buzz-plugins gave an answer that is not valid."] };
+}
+
+/** Replaces the function of a plugin that has no correct settings. */
+function problemsView(h, problems) {
+  return h("div", { role: "alert" },
+    h("p", null, "This plugin does nothing, because its settings are not correct:"),
+    h("ul", null, ...problems.map((problem) => h("li", { key: problem }, problem))),
+    h("p", null, "Correct them. Then disable and enable this plugin."));
+}
 // END SETTINGS
-const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
-const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run buzz-plugins with your settings file, then install the folder that it writes.";
 
 const TABLE_CARD = {
   background: "var(--surface-panel, #1f1f21)",
@@ -66,7 +85,6 @@ const STATUS_ACTIONS = [
   { status: "open", label: "Reopen", applies: (state) => state === "done" || state === "closed" },
 ];
 
-const OPERATOR = SETTINGS.operatorPubkey;
 const isPubkey = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 const waitName = (value) => typeof value === "string" ? value.trim().replace(/^@/, "").toLowerCase() : "";
 
@@ -79,30 +97,30 @@ function issueRoute(view, id) {
 
 export const inject = ["host", "navigation", "pages", "react", "relay"];
 
-export function apply(ctx) {
+export async function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
 
-  // Without its settings, the plugin shows their names and calls nothing.
-  if (MISSING.length) {
+  const { settings, problems } = await readSettings(ctx.host);
+  if (problems) {
     ctx.pages.register({
       id: "my-tasks", title: "My Tasks", primary: true, icon: ICON,
-      component: () => h("p", { role: "alert" }, MISSING_TEXT),
+      component: () => problemsView(h, problems),
     });
     return;
   }
 
   async function read(body) {
     const output = await ctx.host.runCommand("hosted", JSON.stringify({ op: "view", body }));
-    if (output == null) throw new Error(`${SETTINGS.hostedCommand} did not run.`);
+    if (output == null) throw new Error("buzz-remote-hosted did not run.");
     let response;
     try {
       response = JSON.parse(output);
     } catch {
-      throw new Error(`${SETTINGS.hostedCommand} returned invalid JSON.`);
+      throw new Error("buzz-remote-hosted returned invalid JSON.");
     }
     if (response?.ok !== true) {
-      throw new Error(response?.error || `${SETTINGS.hostLabel} refused the request.`);
+      throw new Error(response?.error || `${settings.hostLabel} refused the request.`);
     }
     return response;
   }
@@ -110,7 +128,7 @@ export function apply(ctx) {
   async function readViews() {
     const { repos } = await read({ name: "ledgers" });
     if (!Array.isArray(repos) || repos.some((repo) => typeof repo !== "string")) {
-      throw new Error(`${SETTINGS.hostLabel} returned an invalid Ledger repo list.`);
+      throw new Error(`${settings.hostLabel} returned an invalid Ledger repo list.`);
     }
 
     const views = [];
@@ -185,9 +203,10 @@ export function apply(ctx) {
     }, []);
 
     const relay = ctx.relay?.snapshot?.() ?? {};
-    const viewer = isPubkey(relay.viewer) ? relay.viewer : OPERATOR;
+    const viewer = isPubkey(relay.viewer) ? relay.viewer : settings.operatorPubkey;
+    const isOperator = viewer === settings.operatorPubkey;
     const names = new Set([viewer]);
-    if (viewer === OPERATOR) names.add(waitName(SETTINGS.operatorName));
+    if (isOperator) names.add(waitName(settings.operatorName));
     for (const { view } of data?.views ?? []) {
       const name = waitName(view.names?.[viewer]);
       if (name) names.add(name);
@@ -200,12 +219,12 @@ export function apply(ctx) {
       for (const task of view.tasks) {
         if (task.state === "done" || task.state === "closed") continue;
         const row = { repo, view, task };
-        if (viewer === OPERATOR && typeof task[SETTINGS.decisionField] !== "boolean") {
+        if (isOperator && typeof task[settings.decisionField] !== "boolean") {
           missingDecisions.add(repo);
         }
         const namedWait = (task.state === "waiting" || task.state === "claimed") &&
           names.has(waitName(task.wait_for));
-        if (namedWait || (viewer === OPERATOR && task[SETTINGS.decisionField] === true)) {
+        if (namedWait || (isOperator && task[settings.decisionField] === true)) {
           waiting.push(row);
         } else if (task.assignee === viewer) {
           assigned.push(row);

@@ -40,7 +40,7 @@ jobs:
       # The folders in `programs/`, and the programs that they make.
       PACKAGES: buzz-gomodel buzz-plugins buzz-remote-hosted
       PROGRAMS: >-
-        buzz-gomodel-dictation-key buzz-gomodel-key buzz-gomodel-speak
+        buzz-gomodel-decide buzz-gomodel-speak buzz-gomodel-transcribe
         buzz-plugins buzz-remote-hosted
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

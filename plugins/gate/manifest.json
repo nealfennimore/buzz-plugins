@@ -1,13 +1,22 @@
 {
-  "id": "example.gate",
+  "id": "buzz-plugins.gate",
   "name": "Gate",
   "apiVersion": 1,
   "description": "Read the merge gate.",
   "host": {
     "commands": [
       {
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "gate"
+        ],
+        "maxOutputBytes": 65536
+      },
+      {
         "id": "hosted",
-        "program": "hosted-agents-client",
+        "program": "buzz-remote-hosted",
         "args": [],
         "maxInputBytes": 8192,
         "maxOutputBytes": 1048576

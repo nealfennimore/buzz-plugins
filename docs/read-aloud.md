@@ -4,11 +4,10 @@ The **Read aloud** button sends the selected message text to GoModel for speech.
 
 ## Set up
 
-1. Render and install the plugin as the [README](../README.md#install-a-plugin) shows.
-2. Put the speech command and the key command on the `PATH` of Buzz Desktop. This repository has [programs for both](../README.md#the-programs-for-a-gomodel-gateway). The README also gives [their contract](../README.md#commands-on-your-computer) if you want to write your own.
-3. Review the host access: the speech command, the key command, and requests to your gateway.
+1. Install the plugin as the [README](../README.md#install-a-plugin) shows.
+2. Enter the keys of [`buzz-gomodel-speak` and `buzz-gomodel-decide`](../README.md#the-programs-for-a-gomodel-gateway).
 
-The key command supplies the key for the **Only decisions** filter. The speech command uses its own key and selects the voice.
+The program `buzz-gomodel-speak` makes the speech and selects the voice. The program `buzz-gomodel-decide` answers the questions of the **Only decisions** filter. Each program has its own key.
 
 The plugin uses the `relay`, `accountActions`, and `settingsCards` services.
 
@@ -93,25 +92,24 @@ If **Only decisions** is on, an automatic mention speaks only the sentences that
 The plugin starts the filter when the mention arrives:
 
 1. The plugin splits the mention text into sentences with the rules of [Mentions of the operator](#mentions-of-the-operator).
-2. For each sentence with a letter or a digit, the plugin sends one request to `POST <gatewayOrigin>/v1/systemone`. The request uses the model in `decisionModel` and one `noul` question: "The reader is <operatorName>, the owner. Does this sentence ask <operatorName> to make a decision, answer a question, approve something, or take an action himself?"
+2. For each sentence with a letter or a digit, the plugin runs `buzz-gomodel-decide` one time. The program sends the sentence to the model in `decisionModel` with one `noul` question: "The reader is <operatorName>, the owner. Does this sentence ask <operatorName> to make a decision, answer a question, approve something, or take an action himself?"
 3. The plugin keeps each sentence with a probability of 0.7 or more (`DECISION_THRESHOLD`). The kept sentences play in their original order.
 
 If no sentence passes, Buzz speaks one line: "<name> mentioned you. No decision needed." The name is the profile name of the sender, or "Someone".
 
 If Kev fails, the full mention plays. A failure is one of these conditions:
 
-- The key command gives no key.
-- A request returns an HTTP status other than 200, or the request fails.
+- `buzz-gomodel-decide` does not start, or it exits with a code other than 0. The [README](../README.md#the-programs-for-a-gomodel-gateway) lists the codes.
 - An answer is not valid JSON or has no probability from 0 to 1.
 - The requests of one message take more than 5 seconds in total.
 
-The plugin sends the messages to Kev one at a time, in arrival order. At most 4 requests are in flight at one time. A mention waits in the queue until its filter result is ready, so the queue order does not change. If the queue empties, requests that did not start are not sent.
+The plugin sends the messages to Kev one at a time, in arrival order. At most 4 programs run at one time. A mention waits in the queue until its filter result is ready, so the queue order does not change. If the queue empties, requests that did not start are not sent.
 
-The first failure of a message stops the filter for that message. Its other sentences do not go to Kev. If you turn **Only decisions** off, all filter work stops at once. The current mention and the queued mentions then play in full, in the same order. Requests in flight finish, but the plugin ignores their answers.
+The first failure of a message stops the filter for that message. Its other sentences do not go to Kev. If you turn **Only decisions** off, all filter work stops at once. The current mention and the queued mentions then play in full, in the same order. The plugin also stops the programs that run.
 
 The toolbar **Read aloud** button always reads the full message. It does not use Kev.
 
-The plugin reads the GoModel key from the host command `key`. It keeps the key in memory only. If GoModel returns 401 or 403, the plugin reads the key again for the next message. The sentences go to GoModel. Kev reads them as untrusted text, so a sentence can raise its own score.
+The sentences go to GoModel. Kev reads them as untrusted text, so a sentence can raise its own score.
 
 ### Toolbar and queue
 

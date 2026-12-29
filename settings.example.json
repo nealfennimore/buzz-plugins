@@ -1,6 +1,5 @@
 {
   "namespace": "example",
-  "hostedCommand": "hosted-agents-client",
   "hostLabel": "the agent host",
   "gatewayOrigin": "https://gateway.example.org",
   "decisionModel": "decision-model",
@@ -9,12 +8,7 @@
   "voices": {
     "default": "voice-name"
   },
-  "gatewayKeyCommand": "gateway-key",
-  "dictationKeyCommand": "gateway-dictation-key",
-  "speechCommand": "gateway-speak",
   "communityHost": "relay.example",
-  "agentTypeId": "hosted-agents",
-  "agentTypeTitle": "agent-host",
   "operatorPubkey": "1b2bd51a4822a38a0d15ac6acda0ddd98d1277c9fc9e88cfd7f2c739007a1f01",
   "operatorName": "Robin",
   "decisionField": "decision_operator",

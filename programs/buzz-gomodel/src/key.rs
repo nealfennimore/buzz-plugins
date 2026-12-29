@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use crate::store::{self, Place};
 
-/// The manifests of the plugins permit 1024 bytes of output.
+/// A longer text is not a key.
 const MAX_KEY: usize = 1000;
 
 const fn place(program: &'static str) -> Place {
@@ -121,24 +121,6 @@ pub fn print(result: Result<String, String>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-/// A program that prints its key. If it has no key, it prints nothing to
-/// standard output and fails.
-pub fn main(program: &'static str) -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let usage = format!(
-        "Usage: {program}
-       {program} --set-key
-       {program} --remove-key
-Without an option, the program prints the gateway key.
---set-key reads the key from the terminal or from standard input."
-    );
-    print(match args[..] {
-        [] => load(program),
-        _ => manage(program, &args, &usage),
-    })
 }
 
 #[cfg(test)]

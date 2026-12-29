@@ -2,15 +2,37 @@
 // "builds" of the hosted API. The page only reads. It has no button that
 // changes state, and it does not show the body of a log.
 
-// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
-const SETTINGS = {
-  hostedCommand: "",
-  hostLabel: "",
-};
+// BEGIN SETTINGS. Each plugin has the same code here.
+/** The settings of this computer, or the problems with them. The program
+ * buzz-plugins reads them from the settings file. */
+async function readSettings(host) {
+  let output;
+  try {
+    output = await host.runCommand("settings");
+  } catch {
+    // The same as no output.
+  }
+  if (output == null) {
+    return { problems: ["The program buzz-plugins did not run, or it is too old. Install the current version."] };
+  }
+  try {
+    const { settings, problems } = JSON.parse(output);
+    if (settings && typeof settings === "object") return { settings };
+    if (Array.isArray(problems) && problems.length) return { problems: problems.map(String) };
+  } catch {
+    // Falls through to the problem below.
+  }
+  return { problems: ["The program buzz-plugins gave an answer that is not valid."] };
+}
+
+/** Replaces the function of a plugin that has no correct settings. */
+function problemsView(h, problems) {
+  return h("div", { role: "alert" },
+    h("p", null, "This plugin does nothing, because its settings are not correct:"),
+    h("ul", null, ...problems.map((problem) => h("li", { key: problem }, problem))),
+    h("p", null, "Correct them. Then disable and enable this plugin."));
+}
 // END SETTINGS
-const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
-const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run buzz-plugins with your settings file, then install the folder that it writes.";
 
 const TABLE_CARD = {
   background: "var(--surface-panel, #1f1f21)",
@@ -84,15 +106,15 @@ function quietMark(record, now) {
 
 export const inject = ["host", "pages", "react"];
 
-export function apply(ctx) {
+export async function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
 
-  // Without its settings, the plugin shows their names and calls nothing.
-  if (MISSING.length) {
+  const { settings, problems } = await readSettings(ctx.host);
+  if (problems) {
     ctx.pages.register({
       id: "builds", title: "Builds", primary: true, icon: ICON,
-      component: () => h("p", { role: "alert" }, MISSING_TEXT),
+      component: () => problemsView(h, problems),
     });
     return;
   }
@@ -133,15 +155,15 @@ export function apply(ctx) {
     const output = await ctx.host.runCommand("hosted", JSON.stringify({
       op: "view", body: { name: "builds" },
     }));
-    if (output == null) throw new Error(`${SETTINGS.hostedCommand} did not run.`);
+    if (output == null) throw new Error("buzz-remote-hosted did not run.");
     let response;
     try {
       response = JSON.parse(output);
     } catch {
-      throw new Error(`${SETTINGS.hostedCommand} returned invalid JSON.`);
+      throw new Error("buzz-remote-hosted returned invalid JSON.");
     }
     if (response?.ok !== true) {
-      throw new Error(response?.error || `${SETTINGS.hostLabel} refused the request.`);
+      throw new Error(response?.error || `${settings.hostLabel} refused the request.`);
     }
     const view = response.view;
     if (view === null || view === undefined) {
@@ -149,7 +171,7 @@ export function apply(ctx) {
       return { view: null, cause, now: response.now };
     }
     if (typeof view !== "object" || !Array.isArray(view.active) || !Array.isArray(view.ended)) {
-      throw new Error(`${SETTINGS.hostLabel} returned an invalid builds view.`);
+      throw new Error(`${settings.hostLabel} returned an invalid builds view.`);
     }
     return { view, cause: "", now: response.now };
   }

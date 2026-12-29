@@ -1,13 +1,22 @@
 {
-  "id": "example.builds",
+  "id": "buzz-plugins.builds",
   "name": "Builds",
   "apiVersion": 1,
   "description": "Read the Nix builds that run on the builder. The page has no cancel and no log body.",
   "host": {
     "commands": [
       {
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "builds"
+        ],
+        "maxOutputBytes": 65536
+      },
+      {
         "id": "hosted",
-        "program": "hosted-agents-client",
+        "program": "buzz-remote-hosted",
         "args": [],
         "maxInputBytes": 8192,
         "maxOutputBytes": 1048576

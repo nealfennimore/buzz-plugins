@@ -4,25 +4,45 @@
 // operation `attention` of the host command. The buttons pause and resume
 // an owner or an interest, and restart an agent.
 //
-// Each request runs the host command `hosted` of the settings. That
-// command signs the request with the client key and calls the /hosted/*
+// Each request runs the host command `hosted`, the program
+// buzz-remote-hosted. It signs the request with the client key and calls the /hosted/*
 // endpoints on the host.
 //
 // Prebuilt API v1 module: no build step and no dependencies.
 
 export const inject = ["host", "pages", "react"];
 
-// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
-const SETTINGS = {
-  hostedCommand: "",
-  hostLabel: "",
-};
-// END SETTINGS
-const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
-const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run buzz-plugins with your settings file, then install the folder that it writes.";
+// BEGIN SETTINGS. Each plugin has the same code here.
+/** The settings of this computer, or the problems with them. The program
+ * buzz-plugins reads them from the settings file. */
+async function readSettings(host) {
+  let output;
+  try {
+    output = await host.runCommand("settings");
+  } catch {
+    // The same as no output.
+  }
+  if (output == null) {
+    return { problems: ["The program buzz-plugins did not run, or it is too old. Install the current version."] };
+  }
+  try {
+    const { settings, problems } = JSON.parse(output);
+    if (settings && typeof settings === "object") return { settings };
+    if (Array.isArray(problems) && problems.length) return { problems: problems.map(String) };
+  } catch {
+    // Falls through to the problem below.
+  }
+  return { problems: ["The program buzz-plugins gave an answer that is not valid."] };
+}
 
-const HOST = SETTINGS.hostLabel;
+/** Replaces the function of a plugin that has no correct settings. */
+function problemsView(h, problems) {
+  return h("div", { role: "alert" },
+    h("p", null, "This plugin does nothing, because its settings are not correct:"),
+    h("ul", null, ...problems.map((problem) => h("li", { key: problem }, problem))),
+    h("p", null, "Correct them. Then disable and enable this plugin."));
+}
+// END SETTINGS
 
 // Each Buzz plugin is loaded as a self-contained module.
 const TABLE_CARD = {
@@ -67,9 +87,9 @@ const ICON = "data:image/svg+xml," + encodeURIComponent(
 // request with no answer is retried until the deadline, because the
 // restart can still succeed.
 //
-// call(op, body) is the host call of this plugin. The options replace the
-// clock and the timer in tests.
-export function createRestarts(call, options = {}) {
+// call(op, body) is the host call of this plugin. `host` is the name of the
+// host in messages. The options replace the clock and the timer in tests.
+export function createRestarts(call, host, options = {}) {
   const pollMs = options.pollMs ?? 2000;
   const waitMs = options.waitMs ?? 60000;
   const now = options.now ?? (() => Date.now());
@@ -164,7 +184,7 @@ export function createRestarts(call, options = {}) {
         return;
       }
       if (typeof answer.marker !== "string" || !answer.marker) {
-        finish(entry, `The restart outcome is unknown: ${HOST} gave no start marker, although the restart can have started. View the agent before you restart it again.`);
+        finish(entry, `The restart outcome is unknown: ${host} gave no start marker, although the restart can have started. View the agent before you restart it again.`);
         return;
       }
       entry.marker = answer.marker;
@@ -206,15 +226,15 @@ function errorText(err) {
   }
 }
 
-export function apply(ctx) {
+export async function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
 
-  // Without its settings, the plugin shows their names and calls nothing.
-  if (MISSING.length) {
+  const { settings, problems } = await readSettings(ctx.host);
+  if (problems) {
     ctx.pages.register({
       id: "attention", title: "Attention", primary: true, icon: ICON,
-      component: () => h("p", { role: "alert" }, MISSING_TEXT),
+      component: () => problemsView(h, problems),
     });
     return;
   }
@@ -230,16 +250,16 @@ export function apply(ctx) {
     signal?.throwIfAborted();
     if (output == null)
       throw new Error(
-        `${SETTINGS.hostedCommand} did not run. Install it on this computer.`,
+        `buzz-remote-hosted did not run. Install it on this computer.`,
       );
     let response;
     try {
       response = JSON.parse(output);
     } catch {
-      throw new Error(`${SETTINGS.hostedCommand} answered with no JSON: ${output}`);
+      throw new Error(`buzz-remote-hosted answered with no JSON: ${output}`);
     }
     if (!response || response.ok !== true) {
-      const error = new Error(response?.error || `${HOST} refused the request`);
+      const error = new Error(response?.error || `${settings.hostLabel} refused the request`);
       error.status = response?.status;
       throw error;
     }
@@ -267,7 +287,7 @@ export function apply(ctx) {
 
   // The Restart button of one card. The state comes from the store, which
   // is shared by every card of the same agent.
-  const restarts = createRestarts(call);
+  const restarts = createRestarts(call, settings.hostLabel);
 
   function RestartButton({ pubkey }) {
     const [snap, setSnap] = React.useState(() => restarts.current(pubkey));

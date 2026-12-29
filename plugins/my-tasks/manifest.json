@@ -1,13 +1,22 @@
 {
-  "id": "example.my-tasks",
+  "id": "buzz-plugins.my-tasks",
   "name": "My Tasks",
   "apiVersion": 1,
   "description": "See ledger tasks that wait on you or that list you as the assignee. Set a task status after you confirm it.",
   "host": {
     "commands": [
       {
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "my-tasks"
+        ],
+        "maxOutputBytes": 65536
+      },
+      {
         "id": "hosted",
-        "program": "hosted-agents-client",
+        "program": "buzz-remote-hosted",
         "args": [],
         "maxInputBytes": 8192,
         "maxOutputBytes": 1048576

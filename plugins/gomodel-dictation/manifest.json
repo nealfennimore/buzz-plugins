@@ -1,18 +1,32 @@
 {
-  "id": "example.gomodel-dictation",
+  "id": "buzz-plugins.gomodel-dictation",
   "name": "GoModel dictation",
   "apiVersion": 1,
   "description": "Record speech and insert its transcript into the Buzz draft.",
   "host": {
-    "networkOrigins": [
-      "https://gateway.example.org"
-    ],
     "commands": [
       {
-        "id": "key",
-        "program": "gateway-dictation-key",
-        "args": [],
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "gomodel-dictation"
+        ],
+        "maxOutputBytes": 65536
+      },
+      {
+        "id": "check",
+        "program": "buzz-gomodel-transcribe",
+        "args": [
+          "--check"
+        ],
         "maxOutputBytes": 1024
+      }
+    ],
+    "processes": [
+      {
+        "id": "transcribe",
+        "program": "buzz-gomodel-transcribe"
       }
     ]
   }

@@ -6,9 +6,9 @@
 // The contract is RemoteAgentType in src/features/agents/service.ts of
 // block/buzz-app.
 //
-// Each step runs the host command `hosted` from the
-// settings. A plugin cannot sign Nostr events, so that command signs NIP-98
-// with the client key and calls the /hosted/* endpoints on the host.
+// Each step runs the host command `hosted`, the program buzz-remote-hosted. A
+// plugin cannot sign Nostr events, so that program signs NIP-98 with the client
+// key and calls the /hosted/* endpoints on the host.
 //
 // Buzz 1.0 refuses a key that is already in the owner's agent list, so an
 // agent here is always new: the host makes its key. "Create agent" picks a
@@ -20,22 +20,41 @@
 
 export const inject = ["agents", "host", "pages", "react"];
 
-// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
-const SETTINGS = {
-  hostedCommand: "",
-  hostLabel: "",
-  communityHost: "",
-  agentTypeId: "",
-  agentTypeTitle: "",
-};
-// END SETTINGS
-const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
-const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run buzz-plugins with your settings file, then install the folder that it writes.";
+// BEGIN SETTINGS. Each plugin has the same code here.
+/** The settings of this computer, or the problems with them. The program
+ * buzz-plugins reads them from the settings file. */
+async function readSettings(host) {
+  let output;
+  try {
+    output = await host.runCommand("settings");
+  } catch {
+    // The same as no output.
+  }
+  if (output == null) {
+    return { problems: ["The program buzz-plugins did not run, or it is too old. Install the current version."] };
+  }
+  try {
+    const { settings, problems } = JSON.parse(output);
+    if (settings && typeof settings === "object") return { settings };
+    if (Array.isArray(problems) && problems.length) return { problems: problems.map(String) };
+  } catch {
+    // Falls through to the problem below.
+  }
+  return { problems: ["The program buzz-plugins gave an answer that is not valid."] };
+}
 
-// The hosted agents connect only to this relay.
-const COMMUNITY_HOST = SETTINGS.communityHost;
-const HOST = SETTINGS.hostLabel;
+/** Replaces the function of a plugin that has no correct settings. */
+function problemsView(h, problems) {
+  return h("div", { role: "alert" },
+    h("p", null, "This plugin does nothing, because its settings are not correct:"),
+    h("ul", null, ...problems.map((problem) => h("li", { key: problem }, problem))),
+    h("p", null, "Correct them. Then disable and enable this plugin."));
+}
+// END SETTINGS
+
+// Buzz writes the ID of the plugin and this ID into the record of each agent. A
+// different ID loses the agents that exist.
+const TYPE = { id: "hosted", title: "Hosted agent" };
 
 const ICON = "data:image/svg+xml," + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">' +
@@ -43,20 +62,22 @@ const ICON = "data:image/svg+xml," + encodeURIComponent(
   '</svg>'
 );
 
-export function apply(ctx) {
+export async function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
 
-  // Without its settings, the plugin shows their names and calls nothing.
+  const { settings, problems } = await readSettings(ctx.host);
   // The Attention page is a separate plugin, thus this plugin registers no
-  // page when its settings are complete.
-  if (MISSING.length) {
+  // page when its settings are correct.
+  if (problems) {
     ctx.pages.register({
       id: "hosted-agents", title: "Hosted agents", primary: true, icon: ICON,
-      component: () => h("p", { role: "alert" }, MISSING_TEXT),
+      component: () => problemsView(h, problems),
     });
     return;
   }
+  // The hosted agents connect only to the relay `communityHost`.
+  const { communityHost: COMMUNITY_HOST, hostLabel: HOST } = settings;
 
   // Pictures from provision, for activate, which does not get one. A lost
   // entry only means that activate publishes no picture.
@@ -71,13 +92,13 @@ export function apply(ctx) {
     signal?.throwIfAborted();
     if (output == null)
       throw new Error(
-        `${SETTINGS.hostedCommand} did not run. Install it on this computer.`,
+        `buzz-remote-hosted did not run. Install it on this computer.`,
       );
     let response;
     try {
       response = JSON.parse(output);
     } catch {
-      throw new Error(`${SETTINGS.hostedCommand} answered with no JSON: ${output}`);
+      throw new Error(`buzz-remote-hosted answered with no JSON: ${output}`);
     }
     if (!response || response.ok !== true) {
       const error = new Error(response?.error || `${HOST} refused the request`);
@@ -149,15 +170,15 @@ export function apply(ctx) {
   }
 
   ctx.agents.register({
-    id: SETTINGS.agentTypeId,
-    title: SETTINGS.agentTypeTitle,
+    id: TYPE.id,
+    title: TYPE.title,
     description:
       `Runs on ${HOST} all the time, as one of the agents that it defines.`,
     // `request` makes provision safe to repeat: Buzz asks again after a
     // failure, and the host then returns the key it already made.
     defaults: () => ({ config: { setup: "", request: crypto.randomUUID() } }),
     summary: (agent) =>
-      agent?.config?.setup ? `${SETTINGS.agentTypeTitle} · ${agent.config.setup}` : SETTINGS.agentTypeTitle,
+      agent?.config?.setup ? `${TYPE.title} · ${agent.config.setup}` : TYPE.title,
     Create,
     remote: {
       provision: async ({ name, picture, community, config, signal }) => {

@@ -4,7 +4,7 @@
 // tree. The check renders each answer of the proxy and asserts on the tree.
 
 import assert from "node:assert/strict";
-import { rendered } from "./rendered.mjs";
+import { configured } from "./plugins.mjs";
 
 
 // No interval may keep the process alive. The check calls the poll itself.
@@ -12,7 +12,7 @@ let polls = [];
 globalThis.setInterval = (callback) => { polls.push(callback); return 0; };
 globalThis.clearInterval = () => {};
 
-const { apply } = await rendered("builds");
+const { apply } = await configured("builds");
 
 // Elements are { type, props, children }. Strings are text nodes.
 function createElement(type, props, ...children) {
@@ -94,7 +94,7 @@ async function page(...outputs) {
     },
     pages: { register: (value) => { registered = value; } },
   };
-  apply(ctx);
+  await apply(ctx);
   assert.ok(registered, "the plugin registers a page");
   render(registered.component);
   for (const effect of state.effects) effect();
@@ -332,12 +332,12 @@ await check("a refusal of the proxy shows its error and no list", async () => {
 
 await check("a host command that does not run shows an error", async () => {
   const { tree } = await page(null);
-  assert.deepEqual(alerts(tree), ["hosted-agents-client did not run."]);
+  assert.deepEqual(alerts(tree), ["buzz-remote-hosted did not run."]);
 });
 
 await check("an output that is not JSON shows an error", async () => {
   const { tree } = await page("<html>502</html>");
-  assert.deepEqual(alerts(tree), ["hosted-agents-client returned invalid JSON."]);
+  assert.deepEqual(alerts(tree), ["buzz-remote-hosted returned invalid JSON."]);
   assert.equal(count(tree, "html"), 0);
 });
 

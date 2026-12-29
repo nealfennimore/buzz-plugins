@@ -1,25 +1,29 @@
 {
-  "id": "example.gomodel-read-aloud",
+  "id": "buzz-plugins.gomodel-read-aloud",
   "name": "GoModel read aloud",
   "apiVersion": 1,
   "description": "Read Buzz messages aloud with GoModel, and read new mentions of the operator automatically.",
   "host": {
-    "processes": [
-      {
-        "id": "speak",
-        "program": "gateway-speak"
-      }
-    ],
     "commands": [
       {
-        "id": "key",
-        "program": "gateway-key",
-        "args": [],
-        "maxOutputBytes": 1024
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "gomodel-read-aloud"
+        ],
+        "maxOutputBytes": 65536
       }
     ],
-    "networkOrigins": [
-      "https://gateway.example.org"
+    "processes": [
+      {
+        "id": "decide",
+        "program": "buzz-gomodel-decide"
+      },
+      {
+        "id": "speak",
+        "program": "buzz-gomodel-speak"
+      }
     ]
   }
 }

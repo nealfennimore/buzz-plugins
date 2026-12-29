@@ -1,13 +1,22 @@
 {
-  "id": "example.hosted-agents",
-  "name": "agent-host agents",
+  "id": "buzz-plugins.hosted-agents",
+  "name": "Hosted agents",
   "apiVersion": 1,
   "description": "Run hosted agents on a remote host. Each agent uses one of the setups of that host.",
   "host": {
     "commands": [
       {
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "hosted-agents"
+        ],
+        "maxOutputBytes": 65536
+      },
+      {
         "id": "hosted",
-        "program": "hosted-agents-client",
+        "program": "buzz-remote-hosted",
         "args": [],
         "maxInputBytes": 8192,
         "maxOutputBytes": 1048576

@@ -7,30 +7,85 @@
 // registers its own provider with the same contract instead
 // (DecisionProvider in src/features/decisions/service.ts of block/buzz-app).
 //
-// Each decision is one POST to GoModel /v1/systemone with the model alias
-// of the settings. The request and answer shapes are those of System One.
-//
-// The GoModel key comes from the host command `key`. The plugin keeps it in
-// memory only. Plugins have no key-value storage, and the key must not go
-// into the plugin source.
+// Each decision is one run of the program buzz-gomodel-decide. The program has
+// the gateway key, and it sends one POST to GoModel /v1/systemone with the
+// model alias of the settings. The question and answer shapes are those of
+// System One.
 //
 // Prebuilt API v1 module: no build step and no dependencies.
 
 export const inject = ["decisions", "host", "react"];
 
-// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
-const SETTINGS = {
-  gatewayOrigin: "",
-  decisionModel: "",
-  gatewayKeyCommand: "",
-};
-// END SETTINGS
-const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
-const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run buzz-plugins with your settings file, then install the folder that it writes.";
+// BEGIN SETTINGS. Each plugin has the same code here.
+/** The settings of this computer, or the problems with them. The program
+ * buzz-plugins reads them from the settings file. */
+async function readSettings(host) {
+  let output;
+  try {
+    output = await host.runCommand("settings");
+  } catch {
+    // The same as no output.
+  }
+  if (output == null) {
+    return { problems: ["The program buzz-plugins did not run, or it is too old. Install the current version."] };
+  }
+  try {
+    const { settings, problems } = JSON.parse(output);
+    if (settings && typeof settings === "object") return { settings };
+    if (Array.isArray(problems) && problems.length) return { problems: problems.map(String) };
+  } catch {
+    // Falls through to the problem below.
+  }
+  return { problems: ["The program buzz-plugins gave an answer that is not valid."] };
+}
 
-const ENDPOINT = SETTINGS.gatewayOrigin + "/v1/systemone";
-const MODEL = SETTINGS.decisionModel;
+/** Replaces the function of a plugin that has no correct settings. */
+function problemsView(h, problems) {
+  return h("div", { role: "alert" },
+    h("p", null, "This plugin does nothing, because its settings are not correct:"),
+    h("ul", null, ...problems.map((problem) => h("li", { key: problem }, problem))),
+    h("p", null, "Correct them. Then disable and enable this plugin."));
+}
+// END SETTINGS
+
+// BEGIN PROGRAM. Each plugin that starts a program has the same code here.
+/** Runs a program to its end, with `input` as its standard input. There is no
+ * `code` if the program did not start, or if `signal` stopped it. */
+function runProgram(host, id, input, signal) {
+  return new Promise((resolve) => {
+    const output = [];
+    let process;
+    const finish = (code) => {
+      signal.removeEventListener("abort", stop);
+      resolve({ code: code ?? undefined, output: output.join("") });
+    };
+    const stop = () => {
+      void process?.kill().catch(() => {});
+      finish();
+    };
+    if (signal.aborted) {
+      finish();
+      return;
+    }
+    signal.addEventListener("abort", stop, { once: true });
+    void (async () => {
+      try {
+        process = await host.spawn(id, { onStdout: (part) => { output.push(part); } });
+        if (signal.aborted) {
+          stop();
+          return;
+        }
+        // A program can end before it reads its input. Its exit code then has
+        // the reason.
+        await process.end(input).catch(() => {});
+        finish(await process.exited);
+      } catch {
+        stop();
+      }
+    })();
+  });
+}
+// END PROGRAM
 
 const unit = (p) => typeof p === "number" && p >= 0 && p <= 1;
 
@@ -119,22 +174,26 @@ function readAnswer(question, answer) {
   };
 }
 
-function failureFor(status) {
-  if (status === 401 || status === 403) return "unauthorized";
-  if (status === 400 || status === 404 || status === 422)
-    return "invalid_request";
-  if (status === 413) return "input_limit";
-  if (status === 408 || status === 504) return "timeout";
-  return "service_error";
-}
+// The exit codes of buzz-gomodel-decide. Each other code is a "service_error".
+const FAILURES = {
+  10: "missing_credentials",
+  11: "unauthorized",
+  13: "timeout",
+  14: "invalid_response",
+  15: "invalid_response",
+  16: "input_limit",
+  17: "missing_credentials",
+  18: "invalid_request",
+};
 
-export function apply(ctx) {
+export async function apply(ctx) {
   const React = ctx.react;
   const h = React.createElement;
 
-  // Without its settings, the provider reports that it needs setup. It
-  // runs no command and sends no request.
-  if (MISSING.length) {
+  const { settings, problems } = await readSettings(ctx.host);
+  // Without its settings, the provider reports that it needs setup. It starts
+  // no other program.
+  if (problems) {
     ctx.decisions.registerProvider({
       id: "gomodel",
       label: "GoModel",
@@ -142,15 +201,13 @@ export function apply(ctx) {
       status: () => "needs-setup",
       subscribe: () => () => {},
       decide: async () => ({ outcome: "failed", reason: "missing_credentials" }),
-      Settings: () => h("p", { role: "alert" }, MISSING_TEXT),
+      Settings: () => problemsView(h, problems),
     });
     return;
   }
+  const { gatewayOrigin, decisionModel: MODEL } = settings;
 
-  // undefined: not read yet. null: the command gave no key.
-  let key;
   let status = "checking";
-  let reading;
   const listeners = new Set();
 
   function setStatus(next) {
@@ -165,33 +222,20 @@ export function apply(ctx) {
     }
   }
 
-  // Reads the key once. A null from runCommand means that the command is
-  // not installed, failed, or printed too much.
-  function readKey() {
-    reading ??= ctx.host
-      .runCommand("key")
-      .then(
-        (output) => {
-          const text = typeof output === "string" ? output.trim() : "";
-          key = text || null;
-        },
-        () => {
-          key = null;
-        },
-      )
-      .then(() => {
-        reading = undefined;
-        setStatus(key ? "ready" : "needs-setup");
-        return key;
-      });
-    return reading;
+  // Asks the program if it has a key. A null from runCommand means that the
+  // program is not installed or has no key.
+  async function check() {
+    setStatus("checking");
+    let output = null;
+    try {
+      output = await ctx.host.runCommand("check");
+    } catch {
+      // The same as no output.
+    }
+    setStatus(output == null ? "needs-setup" : "ready");
   }
 
   async function decide(request, { signal }) {
-    const apiKey = key ?? (await readKey());
-    if (!apiKey) return { outcome: "failed", reason: "missing_credentials" };
-    if (signal.aborted) return { outcome: "failed", reason: "timeout" };
-
     const questions = {};
     for (const [name, question] of Object.entries(request.questions)) {
       const wire = wireQuestion(question);
@@ -199,37 +243,20 @@ export function apply(ctx) {
       questions[name] = wire;
     }
 
-    let response;
-    try {
-      response = await ctx.host.request({
-        url: ENDPOINT,
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${apiKey}`,
-          "content-type": "application/json",
-          accept: "application/json",
-        },
-        body: JSON.stringify({ model: MODEL, state: request.state, questions }),
-        timeoutMs: request.timeoutMs,
-      });
-    } catch {
-      return {
-        outcome: "failed",
-        reason: signal.aborted ? "timeout" : "service_error",
-      };
+    const { code, output } = await runProgram(
+      ctx.host, "decide", JSON.stringify({ state: request.state, questions }), signal,
+    );
+    if (code !== 0) {
+      if (signal.aborted) return { outcome: "failed", reason: "timeout" };
+      const reason = FAILURES[code] ?? "service_error";
+      if (reason === "missing_credentials") setStatus("needs-setup");
+      return { outcome: "failed", reason };
     }
-
-    if (response.status !== 200) {
-      if (response.status === 401 || response.status === 403) {
-        // The key may be replaced on this computer. Read it again next time.
-        key = undefined;
-      }
-      return { outcome: "failed", reason: failureFor(response.status) };
-    }
+    setStatus("ready");
 
     let value;
     try {
-      value = JSON.parse(response.body);
+      value = JSON.parse(output);
     } catch {
       return { outcome: "failed", reason: "invalid_response" };
     }
@@ -260,15 +287,15 @@ export function apply(ctx) {
       status === "ready"
         ? "The GoModel key is ready."
         : status === "checking"
-          ? "Reading the GoModel key…"
-          : `No GoModel key. Install the command ${SETTINGS.gatewayKeyCommand}, then choose Read again.`;
+          ? "Looking for the GoModel key…"
+          : "No GoModel key. Run buzz-gomodel-decide --set-key in a terminal, then select Check again.";
     return h(
       "div",
       { style: { display: "flex", flexDirection: "column", gap: "var(--space-2)" } },
       h(
         "p",
         null,
-        `Sends each decision to ${ENDPOINT} with the model ${MODEL}.`,
+        `Sends each decision to ${gatewayOrigin}/v1/systemone with the model ${MODEL}.`,
       ),
       h("p", { role: status === "needs-setup" ? "alert" : undefined }, line),
       h(
@@ -276,13 +303,9 @@ export function apply(ctx) {
         {
           type: "button",
           disabled: status === "checking",
-          onClick: () => {
-            key = undefined;
-            setStatus("checking");
-            readKey();
-          },
+          onClick: check,
         },
-        "Read again",
+        "Check again",
       ),
     );
   }
@@ -300,5 +323,5 @@ export function apply(ctx) {
     Settings,
   });
 
-  readKey();
+  void check();
 }

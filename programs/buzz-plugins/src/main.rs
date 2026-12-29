@@ -1,9 +1,8 @@
-//! Writes the plugins with the settings of one installation. The program
-//! contains the plugins, so it needs no copy of the repository.
+//! Gives each plugin its settings from the settings file of the user.
 
 #[path = "../../common/config.rs"]
 mod config;
-mod render;
+mod settings;
 
 use std::env;
 use std::fs;
@@ -11,64 +10,72 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use render::{EXAMPLE, PLUGINS, Rendered, is_ours, render};
+use serde_json::{Map, Value, json};
+use settings::{EXAMPLE, PLUGINS, Plugin, parse, problems};
 
-const USAGE: &str = "Usage: buzz-plugins [--settings <file>] [--out <folder>] [plugin ...]
-       buzz-plugins --init [--settings <file>]
+const USAGE: &str = "Usage: buzz-plugins [plugin ...]
+       buzz-plugins --init
+       buzz-plugins --print <plugin>
 
-The program writes a folder for each plugin, with your settings in it.
-Without plugin names, it writes each plugin.
+The settings are in ~/.config/buzz-plugins/settings.json.
+Without an option, the program checks the settings of these plugins, or of each
+plugin if you give no name.
 
-  --settings <file>  The settings. The default is ~/.config/buzz-plugins/settings.json.
-  --out <folder>     The place of the plugins. The default is ~/.config/buzz-plugins/plugins.
-  --init             Write a settings file with example values.
+  --init   Write a settings file with example values.
+  --print  Print the settings of one plugin as JSON. The plugins use this option.
 
 Plugins:";
 
-/// `~/.config/buzz-plugins`.
-fn config() -> Result<PathBuf, String> {
-    config::folder("buzz-plugins").map_err(|error| format!("{error}. Use --settings and --out."))
+/// Reads the settings file.
+fn read(path: &Path) -> Result<Map<String, Value>, String> {
+    fs::read_to_string(path)
+        .map_err(|error| {
+            if error.kind() == ErrorKind::NotFound {
+                format!("{} is absent. Run buzz-plugins --init", path.display())
+            } else {
+                format!("cannot read {}: {error}", path.display())
+            }
+        })
+        .and_then(|text| parse(&text).map_err(|error| format!("{}: {error}", path.display())))
 }
 
-/// Replaces a file in one step, so Buzz never reads half a file.
-fn replace(path: &Path, text: &str) -> Result<(), String> {
-    let new = path.with_extension("new");
-    fs::write(&new, text)
-        .and_then(|()| fs::rename(&new, path))
-        .map_err(|error| format!("cannot write {}: {error}", path.display()))
-}
-
-/// Writes the plugins. It replaces a plugin of an earlier run, but it does not
-/// touch a folder that has other content.
-fn write(plugins: &[Rendered], out: &Path) -> Result<(), String> {
-    for plugin in plugins {
-        let folder = out.join(plugin.name);
-        let source = folder.join("plugin.js");
-        let ours = match fs::read_to_string(&source) {
-            Ok(text) => is_ours(&text),
-            Err(error) if error.kind() == ErrorKind::NotFound => match fs::read_dir(&folder) {
-                Ok(mut entries) => entries.next().is_none(),
-                Err(error) => error.kind() == ErrorKind::NotFound,
-            },
-            Err(_) => false,
-        };
-        if !ours {
-            return Err(format!(
-                "{} has other content. The program did not write a plugin. Use a different folder with --out.",
-                folder.display()
-            ));
+/// The answer for a plugin: its settings, or each problem. Buzz gives a plugin
+/// no output of a command that fails, so a problem is not a failure here.
+fn answer(plugin: &Plugin, path: &Path) -> Value {
+    let (settings, mut found) = match read(path) {
+        Ok(settings) => (settings, Vec::new()),
+        Err(error) => (Map::new(), vec![error]),
+    };
+    match plugin.settings(&settings) {
+        Ok(settings) if found.is_empty() => json!({ "settings": settings }),
+        result => {
+            found.extend(result.err().into_iter().flatten());
+            json!({ "problems": found })
         }
     }
-    for plugin in plugins {
-        let folder = out.join(plugin.name);
-        fs::create_dir_all(&folder)
-            .map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
-        // The code comes first. A run that stops between the files thus leaves
-        // a folder that the next run accepts.
-        replace(&folder.join("plugin.js"), &plugin.source)?;
-        replace(&folder.join("manifest.json"), &plugin.manifest)?;
+}
+
+/// Checks the settings of these plugins.
+fn check(names: &[&str], path: &Path) -> Result<String, String> {
+    let plugins: Vec<&Plugin> = if names.is_empty() {
+        PLUGINS.iter().collect()
+    } else {
+        names
+            .iter()
+            .map(|name| Plugin::find(name))
+            .collect::<Result<_, _>>()?
+    };
+    let found = problems(&read(path)?, &plugins);
+    if found.is_empty() {
+        let names: Vec<&str> = plugins.iter().map(|plugin| plugin.name).collect();
+        Ok(format!(
+            "{} is correct for these plugins: {}.",
+            path.display(),
+            names.join(", ")
+        ))
+    } else {
+        Err(format!("{}:\n{}", path.display(), found.join("\n")))
     }
-    Ok(())
 }
 
 /// Writes the example settings into a new file.
@@ -81,7 +88,7 @@ fn init(path: &Path) -> Result<String, String> {
     };
     match write() {
         Ok(()) => Ok(format!(
-            "The example settings are in {}. Change the values, then run buzz-plugins.",
+            "The example settings are in {}. Change the values, then run buzz-plugins to check them.",
             path.display()
         )),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(format!(
@@ -92,71 +99,31 @@ fn init(path: &Path) -> Result<String, String> {
     }
 }
 
-fn run(args: Vec<String>) -> Result<String, String> {
-    let names = PLUGINS
-        .map(|plugin| format!("  {}", plugin.name))
-        .join("\n");
-    let usage = format!("{USAGE}\n{names}");
-    let (mut settings, mut out, mut example, mut plugins) = (None, None, false, Vec::new());
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        let mut path = || {
-            args.next()
-                .map(|path| Some(PathBuf::from(path)))
-                .ok_or_else(|| format!("{arg} needs a path.\n\n{usage}"))
-        };
-        match arg.as_str() {
-            "--settings" => settings = path()?,
-            "--out" => out = path()?,
-            "--init" => example = true,
-            "--help" | "-h" => return Ok(usage),
-            _ if arg.starts_with('-') => return Err(format!("Unknown option: {arg}\n\n{usage}")),
-            _ => plugins.push(arg),
-        }
-    }
-    let settings = match settings {
-        Some(path) => path,
-        None => config()?.join("settings.json"),
+fn run(args: &[&str]) -> Result<String, String> {
+    let path =
+        || -> Result<PathBuf, String> { Ok(config::folder("buzz-plugins")?.join("settings.json")) };
+    let usage = || {
+        let names = PLUGINS
+            .map(|plugin| format!("  {}", plugin.name))
+            .join("\n");
+        format!("{USAGE}\n{names}")
     };
-    if example {
-        if out.is_some() || !plugins.is_empty() {
-            return Err(format!("--init writes no plugin.\n\n{usage}"));
-        }
-        return init(&settings);
+    match args {
+        ["--help" | "-h"] => Ok(usage()),
+        ["--init"] => init(&path()?),
+        ["--print", name] => Ok(answer(Plugin::find(name)?, &path()?).to_string()),
+        names if !names.iter().any(|name| name.starts_with('-')) => check(names, &path()?),
+        _ => Err(usage()),
     }
-
-    let text = fs::read_to_string(&settings).map_err(|error| {
-        let help = if error.kind() == ErrorKind::NotFound {
-            " Run buzz-plugins --init to make the file."
-        } else {
-            ""
-        };
-        format!("cannot read {}: {error}.{help}", settings.display())
-    })?;
-    let rendered =
-        render(&text, &plugins).map_err(|error| format!("{}:\n{error}", settings.display()))?;
-    let out = match out {
-        Some(path) => path,
-        None => config()?.join("plugins"),
-    };
-    write(&rendered, &out)?;
-    let names: Vec<&str> = rendered.iter().map(|plugin| plugin.name).collect();
-    Ok(format!(
-        "{} has these plugins: {}.\nIn Buzz, open Settings, Plugins, Manage plugins. Add a new plugin from its folder, or select Update.",
-        out.display(),
-        names.join(", ")
-    ))
 }
 
 fn main() -> ExitCode {
-    let args: Result<Vec<String>, String> = env::args_os()
+    let args: Vec<String> = env::args_os()
         .skip(1)
-        .map(|arg| {
-            arg.into_string()
-                .map_err(|arg| format!("not Unicode text: {}", arg.display()))
-        })
+        .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    match args.and_then(run) {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match run(&args) {
         Ok(text) => {
             println!("{text}");
             ExitCode::SUCCESS

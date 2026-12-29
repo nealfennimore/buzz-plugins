@@ -1,13 +1,22 @@
 {
-  "id": "example.ledger",
+  "id": "buzz-plugins.ledger",
   "name": "Ledger",
   "apiVersion": 1,
   "description": "Read the task ledger. Set a task status after you confirm it.",
   "host": {
     "commands": [
       {
+        "id": "settings",
+        "program": "buzz-plugins",
+        "args": [
+          "--print",
+          "ledger"
+        ],
+        "maxOutputBytes": 65536
+      },
+      {
         "id": "hosted",
-        "program": "hosted-agents-client",
+        "program": "buzz-remote-hosted",
         "args": [],
         "maxInputBytes": 8192,
         "maxOutputBytes": 1048576
