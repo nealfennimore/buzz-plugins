@@ -32,9 +32,30 @@
             node ${self}/render.mjs --settings "$settingsPath" --out "$out" ${nixpkgs.lib.escapeShellArgs plugins}
           '';
 
+      # The programs in `programs/`. GitHub Actions builds them for each system.
+      packages = eachSystem (pkgs: {
+        buzz-remote-hosted = pkgs.rustPlatform.buildRustPackage {
+          pname = "buzz-remote-hosted";
+          version = "0.1.0";
+          src = ./programs/buzz-remote-hosted;
+          cargoLock.lockFile = ./programs/buzz-remote-hosted/Cargo.lock;
+          nativeCheckInputs = [ pkgs.cacert ];
+          # A separate Nostr program verifies the signature in the tests.
+          preCheck = "export NAK=${nixpkgs.lib.getExe pkgs.nak}";
+          meta = {
+            description = "Signs the requests of the plugins to the hosted API";
+            license = nixpkgs.lib.licenses.mit;
+            mainProgram = "buzz-remote-hosted";
+          };
+        };
+      });
+
       checks = eachSystem (pkgs: rec {
         # All checks in one build.
-        default = pkgs.linkFarm "buzz-plugins-checks" { inherit tests privacy render; };
+        default = pkgs.linkFarm "buzz-plugins-checks" {
+          inherit tests privacy render;
+          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) buzz-remote-hosted;
+        };
 
         tests =
           pkgs.runCommand "buzz-plugins-tests"

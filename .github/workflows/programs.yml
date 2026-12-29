@@ -1,0 +1,91 @@
+# Builds the programs of this repository for each system.
+#
+# Each run keeps the files as artifacts. A tag that starts with "v" also makes
+# a release with the files and their SHA-256.
+name: Programs
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x86_64, runner: windows-2025, target: x86_64-pc-windows-msvc, end: .exe, flags: -C target-feature=+crt-static }
+          - { name: linux-x86_64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { name: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { name: macos-aarch64, runner: macos-15, target: aarch64-apple-darwin }
+          - { name: macos-x86_64, runner: macos-15-intel, target: x86_64-apple-darwin }
+    env:
+      # The program for Windows then needs no DLL of the compiler.
+      RUSTFLAGS: ${{ matrix.flags }}
+      TARGET: ${{ matrix.target }}
+      FILE: buzz-remote-hosted-${{ matrix.name }}${{ matrix.end }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the target
+        working-directory: programs/buzz-remote-hosted
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "$TARGET"
+      - name: Install the C compiler for musl
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes musl-tools
+          echo TARGET_CC=musl-gcc >> "$GITHUB_ENV"
+      - name: Test
+        working-directory: programs/buzz-remote-hosted
+        # The ignored test replaces the key in the Credential Manager. This
+        # computer has none.
+        run: cargo test --locked --target "$TARGET" -- --include-ignored
+      - name: Build
+        working-directory: programs/buzz-remote-hosted
+        run: |
+          cargo build --locked --release --target "$TARGET"
+          mkdir "$GITHUB_WORKSPACE/out"
+          cp "target/$TARGET/release/buzz-remote-hosted${{ matrix.end }}" "$GITHUB_WORKSPACE/out/$FILE"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: buzz-remote-hosted-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd out
+          sha256sum buzz-remote-hosted-* > SHA256SUMS
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes "The programs of the plugins. The README describes each one." buzz-remote-hosted-* SHA256SUMS

@@ -108,6 +108,28 @@ The program in `hostedCommand` reads one JSON object from standard input: `{"op"
 
 The tests in `tests/` show the fields of each answer. `ledger` and `my-tasks` do not change a task through this API. They send a signed Nostr message from Buzz after you confirm it.
 
+### The program `buzz-remote-hosted`
+
+`programs/buzz-remote-hosted` is a program for `hostedCommand`. It signs each request with [NIP-98](https://github.com/nostr-protocol/nips/blob/master/98.md) and sends the `body` with `POST` to `<service>/hosted/<operation>`. Your service must check the signature, the address, the hash of the body, and the public key.
+
+GitHub Actions builds it for Windows, Linux and macOS:
+
+- A release has a file for each system, and `SHA256SUMS`. To make a release, push a tag that starts with `v`.
+- Each run of the workflow **Programs** keeps the files as artifacts. You must sign in to GitHub to download an artifact.
+
+To install the program:
+
+1. Download the file for your system.
+2. Change its name to `buzz-remote-hosted`, or to `buzz-remote-hosted.exe` on Windows.
+3. Put it in a folder that is in `PATH`. On Linux and macOS, make it executable.
+4. Run `buzz-remote-hosted --setup https://service.example`, with the address of your service. The program prints the public key of the computer.
+5. Permit that public key in your service.
+6. Set `hostedCommand` to `buzz-remote-hosted`, render the plugins, and restart Buzz.
+
+Each computer has its own key. Windows keeps the key in the Credential Manager. Linux and macOS keep it in `~/.config/buzz-remote-hosted/client.json`, which only you can read. To change the address, run `--setup` again. The key stays the same. To delete the key, run `buzz-remote-hosted --remove-key`.
+
+The files have no code signature, so Windows or macOS can show a warning. Compare the SHA-256 of the file with `SHA256SUMS` before you permit it.
+
 ## Notes for each plugin
 
 - [Read aloud](docs/read-aloud.md)

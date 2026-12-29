@@ -1,6 +1,7 @@
 {
   "keys": [
-    "1b2bd51a4822a38a0d15ac6acda0ddd98d1277c9fc9e88cfd7f2c739007a1f01"
+    "1b2bd51a4822a38a0d15ac6acda0ddd98d1277c9fc9e88cfd7f2c739007a1f01",
+    "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9"
   ],
   "uuids": [
     "11111111-2222-4333-8444-555555555555",
@@ -15,6 +16,9 @@
   ],
   "inputs": [
     "github:NixOS/nixpkgs"
+  ],
+  "packages": [
+    "buzz-remote-hosted"
   ],
   "lines": {
     "LICENSE": "c20eb52ab98c0ac79eae862d8b54aaf9388626367adce5fc19c2e3c4c469facb",

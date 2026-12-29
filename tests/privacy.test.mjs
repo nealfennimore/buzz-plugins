@@ -169,3 +169,12 @@ for (const [title, field, env] of identityCases) {
     assert.match(stderr, /\n1 problems\./);
   });
 }
+
+test("the check fails on a Rust package that is not from the public registry", (t) => {
+  const source = ["https:", "", "host.page", "index"].join("/");
+  const lock = (from) => `version = 4\n\n[[package]]\nname = "${["zor", "blat"].join("")}"\nversion = "1.0.0"\nsource = "registry+${from}"\nchecksum = "${"ab".repeat(32)}"\n`;
+  const refused = check(t, lock(source), { name: "Cargo.lock" });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /Rust package: /);
+  assert.equal(check(t, lock("https://github.com/rust-lang/crates.io-index"), { name: "Cargo.lock" }).status, 0);
+});

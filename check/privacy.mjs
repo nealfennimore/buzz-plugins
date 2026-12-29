@@ -69,6 +69,16 @@ function lockProblems(text) {
   });
 }
 
+/** The packages of Cargo.lock that are not public packages of crates.io or programs of this repository. */
+function cargoLockProblems(text) {
+  const source = "registry+https://github.com/rust-lang/crates.io-index";
+  return text.split(/^\[\[package\]\]$/m).slice(1).flatMap((entry) => {
+    const { name, checksum } = Object.fromEntries([...entry.matchAll(/^(\w+) = "([^"]*)"$/gm)].map(([, key, value]) => [key, value]));
+    if (allow.packages.includes(name)) return [];
+    return entry.includes(`\nsource = "${source}"\n`) && /^[0-9a-f]{64}$/.test(checksum) ? [] : [`Rust package: ${name}`];
+  });
+}
+
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 
 /** The text without the author line that check/allow.json permits in this file. */
@@ -86,6 +96,7 @@ function problemsOf(path, content, { known, used, terms }) {
   for (const term of terms) if (lower.includes(term)) found.push("private term from the terms file");
   if (path === WORDS || path === HISTORY_WORDS) return found;
   if (path === "flake.lock") return [...found, ...lockProblems(text)];
+  if (/(^|\/)Cargo\.lock$/.test(path)) return [...found, ...cargoLockProblems(text)];
   text.split("\n").concat(path).forEach((line, index) => {
     for (const [name, pattern, permitted] of RULES) {
       for (const [value] of line.matchAll(pattern)) {
