@@ -36,7 +36,7 @@ const flush = async () => {
 };
 
 // Loads the plugin with a fake host command. Each answer is the object of
-// the next call, or a string, or an Error to reject with.
+// the next call, or a string.
 function load(answers) {
   const calls = [];
   const state = [];
@@ -202,4 +202,3 @@ test("the default config has an empty setup and a new request ID", () => {
   assert.equal(plugin.type.summary({ config: { setup: "solo" } }), "agent-host · solo");
   assert.equal(plugin.type.summary({}), "agent-host");
 });
-

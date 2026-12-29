@@ -79,7 +79,7 @@ function agent(changes = {}) {
 const answer = (agents) => ({ ok: true, agents });
 
 // Opens the Attention page with a fake host command. Each answer is the
-// object of the next call, or a string, or an Error to reject with.
+// object of the next call, or a string.
 async function open(answers) {
   const calls = [];
   const state = [];
@@ -483,4 +483,3 @@ for (const [name, fn] of cases) {
   console.log(`ok - ${name}`);
 }
 console.log(`ok - ${cases.length} cases`);
-
