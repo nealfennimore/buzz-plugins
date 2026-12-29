@@ -1,7 +1,17 @@
-//! The place of the settings of this computer: the address of the service and
-//! the key. Windows keeps them in the Credential Manager, which encrypts an
-//! entry for the user that made it. Other systems keep them in a file that only
-//! the user can read.
+//! The place of a secret of a program. Windows keeps it in the Credential
+//! Manager, which encrypts an entry for the user that made it. Other systems
+//! keep it in a file that only the user can read. More than one program uses
+//! this file.
+
+/// One secret. A change of a value loses the secrets that a computer has.
+pub struct Place {
+    /// The name of the entry in the Credential Manager, and of the folder in
+    /// `~/.config` on other systems.
+    pub program: &'static str,
+    /// The name of the file. Windows does not use it.
+    #[cfg_attr(windows, allow(dead_code))]
+    pub file: &'static str,
+}
 
 #[cfg(windows)]
 mod system {
@@ -9,6 +19,7 @@ mod system {
     use std::ptr::null_mut;
     use std::slice;
 
+    use super::Place;
     use windows_sys::Win32::Foundation::ERROR_NOT_FOUND;
     use windows_sys::Win32::Security::Credentials::{
         CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC, CREDENTIALW, CredDeleteW, CredFree,
@@ -17,11 +28,6 @@ mod system {
 
     fn wide(text: &str) -> Vec<u16> {
         text.encode_utf16().chain([0]).collect()
-    }
-
-    /// The name of the entry in the Credential Manager.
-    fn target() -> Vec<u16> {
-        wide("buzz-remote-hosted")
     }
 
     /// The last error of Windows. An entry that is absent is not a failure.
@@ -33,11 +39,12 @@ mod system {
         Err(format!("the Windows Credential Manager failed: {error}"))
     }
 
-    pub fn load() -> Result<Option<String>, String> {
+    pub fn load(place: &Place) -> Result<Option<String>, String> {
+        let name = wide(place.program);
         let mut entry: *mut CREDENTIALW = null_mut();
         // SAFETY: the name ends with a zero, and `entry` is a valid place for
         // the pointer that the call writes.
-        if unsafe { CredReadW(target().as_ptr(), CRED_TYPE_GENERIC, 0, &mut entry) } == 0 {
+        if unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut entry) } == 0 {
             return failed(None);
         }
         // SAFETY: the call succeeded, so `entry` points to a credential until
@@ -57,12 +64,12 @@ mod system {
         };
         String::from_utf8(bytes)
             .map(Some)
-            .map_err(|_| "the saved settings are not valid".into())
+            .map_err(|_| "the entry in the Windows Credential Manager is not valid".into())
     }
 
-    pub fn save(text: &str) -> Result<(), String> {
-        let mut name = target();
-        let mut user = wide("client key");
+    pub fn save(place: &Place, text: &str) -> Result<(), String> {
+        let mut name = wide(place.program);
+        let mut user = wide("key");
         let mut blob = text.as_bytes().to_vec();
         let entry = CREDENTIALW {
             Type: CRED_TYPE_GENERIC,
@@ -87,9 +94,10 @@ mod system {
         Ok(())
     }
 
-    pub fn remove() -> Result<(), String> {
+    pub fn remove(place: &Place) -> Result<(), String> {
+        let name = wide(place.program);
         // SAFETY: the name ends with a zero.
-        if unsafe { CredDeleteW(target().as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+        if unsafe { CredDeleteW(name.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
             return failed(());
         }
         Ok(())
@@ -98,28 +106,20 @@ mod system {
 
 #[cfg(unix)]
 mod system {
-    use std::env;
     use std::fs::{self, DirBuilder, OpenOptions};
     use std::io::{ErrorKind, Write};
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::path::PathBuf;
 
-    /// `$XDG_CONFIG_HOME/buzz-remote-hosted/client.json`, or the same path in
-    /// `~/.config`.
-    fn path() -> Result<PathBuf, String> {
-        let folder = |name| {
-            env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-        };
-        folder("XDG_CONFIG_HOME")
-            .or_else(|| Some(folder("HOME")?.join(".config")))
-            .map(|config| config.join("buzz-remote-hosted/client.json"))
-            .ok_or_else(|| "HOME is not set".into())
+    use super::Place;
+    use crate::config;
+
+    fn path(place: &Place) -> Result<PathBuf, String> {
+        Ok(config::folder(place.program)?.join(place.file))
     }
 
-    pub fn load() -> Result<Option<String>, String> {
-        let path = path()?;
+    pub fn load(place: &Place) -> Result<Option<String>, String> {
+        let path = path(place)?;
         match fs::read_to_string(&path) {
             Ok(text) => Ok(Some(text)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
@@ -127,8 +127,8 @@ mod system {
         }
     }
 
-    pub fn save(text: &str) -> Result<(), String> {
-        let path = path()?;
+    pub fn save(place: &Place, text: &str) -> Result<(), String> {
+        let path = path(place)?;
         // A new file and a rename, so a failure never leaves half a key.
         let new = path.with_extension("new");
         let write = || {
@@ -154,8 +154,8 @@ mod system {
         write().map_err(|error| format!("cannot write {}: {error}", path.display()))
     }
 
-    pub fn remove() -> Result<(), String> {
-        let path = path()?;
+    pub fn remove(place: &Place) -> Result<(), String> {
+        let path = path(place)?;
         match fs::remove_file(&path) {
             Err(error) if error.kind() != ErrorKind::NotFound => {
                 Err(format!("cannot remove {}: {error}", path.display()))

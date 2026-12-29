@@ -6,6 +6,10 @@
 //! it with the address of the service. The service accepts a request after you
 //! add the public key of the computer there.
 
+#[cfg(unix)]
+#[path = "../../common/config.rs"]
+mod config;
+#[path = "../../common/store.rs"]
 mod store;
 
 use std::io::{self, Read, Write};
@@ -33,6 +37,11 @@ const OPS: [&str; 8] = [
     "attention",
     "view",
 ];
+/// The address of the service and the key of this computer, as JSON.
+const SAVED: store::Place = store::Place {
+    program: "buzz-remote-hosted",
+    file: "client.json",
+};
 /// Buzz stops a host command after five seconds.
 const TIMEOUT: Duration = Duration::from_secs(4);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -218,12 +227,12 @@ fn run(input: &[u8], client: impl FnOnce() -> Result<Client, String>) -> Result<
 /// The key stays the same if the computer already has one.
 fn setup(url: &str) -> Result<String, String> {
     let url = service_url(url)?;
-    let key = match store::load()? {
+    let key = match store::load(&SAVED)? {
         Some(saved) => Client::parse(&saved)?.key,
         // Almost each 32 bytes are a key. The chance of the error is below 2^-127.
         None => new_key(random()?).ok_or("cannot make a key. Try again")?,
     };
-    store::save(&Client { url, key }.text())?;
+    store::save(&SAVED, &Client { url, key }.text())?;
     Ok(public_key(&key))
 }
 
@@ -238,7 +247,7 @@ fn read_input() -> Result<Vec<u8>, String> {
 }
 
 fn saved_client() -> Result<Client, String> {
-    let saved = store::load()?;
+    let saved = store::load(&SAVED)?;
     Client::parse(&saved.ok_or("this computer has no key. Run buzz-remote-hosted --setup")?)
 }
 
@@ -253,7 +262,9 @@ fn main() -> ExitCode {
             .unwrap_or_else(|error| json!({"ok": false, "error": error}))
             .to_string()),
         ["--setup", url] => setup(url).map(|key| format!("Public key of this computer: {key}")),
-        ["--remove-key"] => store::remove().map(|()| "The key of this computer is removed.".into()),
+        ["--remove-key"] => {
+            store::remove(&SAVED).map(|()| "The key of this computer is removed.".into())
+        }
         _ => Err(USAGE.into()),
     };
     match result {

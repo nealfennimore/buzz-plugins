@@ -37,7 +37,11 @@ jobs:
       TARGET: ${{ matrix.target }}
       END: ${{ matrix.end }}
       FILE: buzz-plugins-${{ matrix.name }}.zip
-      PROGRAMS: buzz-plugins buzz-remote-hosted
+      # The folders in `programs/`, and the programs that they make.
+      PACKAGES: buzz-gomodel buzz-plugins buzz-remote-hosted
+      PROGRAMS: >-
+        buzz-gomodel-dictation-key buzz-gomodel-key buzz-gomodel-speak
+        buzz-plugins buzz-remote-hosted
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,18 +58,20 @@ jobs:
           sudo apt-get install --yes musl-tools
           echo TARGET_CC=musl-gcc >> "$GITHUB_ENV"
       - name: Test
-        # The ignored test replaces the key in the Credential Manager. This
+        # The ignored tests replace the keys in the Credential Manager. This
         # computer has none.
         run: |
-          for program in $PROGRAMS; do
-            (cd "programs/$program" && cargo test --locked --target "$TARGET" -- --include-ignored)
+          for package in $PACKAGES; do
+            (cd "programs/$package" && cargo test --locked --target "$TARGET" -- --include-ignored)
           done
       - name: Build
         run: |
           mkdir out
+          for package in $PACKAGES; do
+            (cd "programs/$package" && cargo build --locked --release --target "$TARGET")
+          done
           for program in $PROGRAMS; do
-            (cd "programs/$program" && cargo build --locked --release --target "$TARGET")
-            cp "programs/$program/target/$TARGET/release/$program$END" out/
+            cp programs/*/target/"$TARGET/release/$program$END" out/
           done
       - name: Make the zip file
         run: |

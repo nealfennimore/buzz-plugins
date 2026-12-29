@@ -1,6 +1,8 @@
 //! Writes the plugins with the settings of one installation. The program
 //! contains the plugins, so it needs no copy of the repository.
 
+#[path = "../../common/config.rs"]
+mod config;
 mod render;
 
 use std::env;
@@ -23,18 +25,9 @@ Without plugin names, it writes each plugin.
 
 Plugins:";
 
-/// `~/.config/buzz-plugins`. On Windows, `~` is the folder of the user.
+/// `~/.config/buzz-plugins`.
 fn config() -> Result<PathBuf, String> {
-    let folder = |name| {
-        env::var_os(name)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
-    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    folder("XDG_CONFIG_HOME")
-        .or_else(|| Some(folder(home)?.join(".config")))
-        .map(|config| config.join("buzz-plugins"))
-        .ok_or_else(|| format!("{home} is not set. Use --settings and --out."))
+    config::folder("buzz-plugins").map_err(|error| format!("{error}. Use --settings and --out."))
 }
 
 /// Replaces a file in one step, so Buzz never reads half a file.

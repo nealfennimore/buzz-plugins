@@ -7,7 +7,6 @@ executable
 exist
 installations
 lacks
-manifests
 reviewed
 scanner
 workspace

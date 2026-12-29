@@ -131,6 +131,30 @@ const FORMS: [(&str, Form); 16] = [
     ),
 ];
 
+/// The settings of the program `buzz-gomodel-speak`. It reads them from the
+/// settings file. No plugin needs them, because you can use a different speech
+/// command. If they are present, they must have the correct form.
+const SPEECH: [&str; 2] = ["speechModel", "voices"];
+const VOICE: &str = r"[A-Za-z0-9._:/+-]{1,120}";
+
+fn matches(form: &str, value: &str) -> bool {
+    Regex::new(&format!(r"\A(?:{form})\z"))
+        .unwrap()
+        .is_match(value)
+}
+
+/// True for an object with a voice in `default`, and with a voice for each
+/// public key.
+fn is_voices(value: &Value) -> bool {
+    value.as_object().is_some_and(|voices| {
+        voices.contains_key("default")
+            && voices.iter().all(|(author, voice)| {
+                (author == "default" || matches("[0-9a-f]{64}", author))
+                    && voice.as_str().is_some_and(|voice| matches(VOICE, voice))
+            })
+    })
+}
+
 /// The limit of Buzz for the ID and for the name of a plugin.
 const MANIFEST_BYTES: usize = 80;
 
@@ -229,7 +253,7 @@ impl Plugin {
 fn problems_of(settings: &Map<String, Value>, plugins: &[&Plugin]) -> Vec<String> {
     let mut problems = Vec::new();
     for name in settings.keys() {
-        if !FORMS.iter().any(|(known, _)| known == name) {
+        if !FORMS.iter().any(|(known, _)| known == name) && !SPEECH.contains(&name.as_str()) {
             problems.push(format!("{name}: not a setting"));
         }
     }
@@ -247,12 +271,22 @@ fn problems_of(settings: &Map<String, Value>, plugins: &[&Plugin]) -> Vec<String
             Some(Value::String(value)) if value.is_empty() => {
                 problems.push(format!("{name}: no value. Needed by: {}", users.join(", ")));
             }
-            Some(Value::String(value))
-                if Regex::new(&format!(r"\A(?:{form})\z"))
-                    .unwrap()
-                    .is_match(value) => {}
+            Some(Value::String(value)) if matches(form, value) => {}
             Some(_) => problems.push(format!("{name}: must be {words}")),
         }
+    }
+    let [model, voices] = SPEECH;
+    if let Some(value) = settings.get(model)
+        && !value.as_str().is_some_and(|value| matches(MODEL.0, value))
+    {
+        problems.push(format!("{model}: must be {}", MODEL.1));
+    }
+    if let Some(value) = settings.get(voices)
+        && !is_voices(value)
+    {
+        problems.push(format!(
+            "{voices}: must be an object with a voice for \"default\", and with a voice for each public key of 64 lowercase hex characters"
+        ));
     }
     problems
 }
@@ -333,9 +367,10 @@ mod tests {
 
     #[test]
     fn each_setting_is_used_and_is_in_the_example() {
-        let known: BTreeSet<&str> = FORMS.iter().map(|(name, _)| *name).collect();
+        let mut known: BTreeSet<&str> = FORMS.iter().map(|(name, _)| *name).collect();
         let used: BTreeSet<&str> = PLUGINS.iter().flat_map(Plugin::settings).collect();
         assert_eq!(used, known);
+        known.extend(SPEECH);
         let example = example();
         assert_eq!(
             example.keys().map(String::as_str).collect::<BTreeSet<_>>(),
@@ -407,6 +442,35 @@ mod tests {
                 .unwrap_err()
                 .contains("must be")
         );
+    }
+
+    #[test]
+    fn checks_the_speech_settings_only_if_they_are_present() {
+        let mut absent = example();
+        for name in SPEECH {
+            absent.shift_remove(name);
+        }
+        assert!(render(&Value::from(absent).to_string(), &[]).is_ok());
+
+        let author = "a".repeat(64);
+        let voices = serde_json::json!({"default": "one", author.as_str(): "two"});
+        assert!(render(&with("voices", voices), &[]).is_ok());
+        for voices in [
+            serde_json::json!("one"),
+            serde_json::json!({}),
+            serde_json::json!({ author.as_str(): "two" }),
+            serde_json::json!({"default": ""}),
+            serde_json::json!({"default": 1}),
+            serde_json::json!({"default": "one", "Robin": "two"}),
+            serde_json::json!({"default": "one", author.to_uppercase(): "two"}),
+        ] {
+            let error = render(&with("voices", voices), &only("gate")).unwrap_err();
+            assert!(error.starts_with("voices: must be "), "{error}");
+        }
+        for model in ["", "two words"] {
+            let error = render(&with("speechModel", model), &[]).unwrap_err();
+            assert_eq!(error, "speechModel: must be a model name");
+        }
     }
 
     #[test]

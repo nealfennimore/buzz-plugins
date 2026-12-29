@@ -257,6 +257,7 @@ const helperErrors = {
   14: "The speech response exceeds 2 MiB.",
   15: "GoModel returned invalid WAV audio.",
   16: "The speech helper rejected the text.",
+  17: "The speech settings are missing or invalid.",
 };
 
 function requestAudio(host, text, authorId, signal) {

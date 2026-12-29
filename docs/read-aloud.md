@@ -5,7 +5,7 @@ The **Read aloud** button sends the selected message text to GoModel for speech.
 ## Set up
 
 1. Render and install the plugin as the [README](../README.md#install-a-plugin) shows.
-2. Put the speech command and the key command on the `PATH` of Buzz Desktop. The [README](../README.md#commands-on-your-computer) gives their contract.
+2. Put the speech command and the key command on the `PATH` of Buzz Desktop. This repository has [programs for both](../README.md#the-programs-for-a-gomodel-gateway). The README also gives [their contract](../README.md#commands-on-your-computer) if you want to write your own.
 3. Review the host access: the speech command, the key command, and requests to your gateway.
 
 The key command supplies the key for the **Only decisions** filter. The speech command uses its own key and selects the voice.

@@ -12,6 +12,16 @@
         "aarch64-darwin"
       ];
       eachSystem = make: nixpkgs.lib.genAttrs systems (system: make nixpkgs.legacyPackages.${system});
+      # A folder in `programs/` with the code that the programs share.
+      programSource =
+        folder:
+        nixpkgs.lib.fileset.toSource {
+          root = ./programs;
+          fileset = nixpkgs.lib.fileset.unions [
+            folder
+            ./programs/common
+          ];
+        };
       # The program that contains the plugins and writes the settings into them.
       program =
         pkgs:
@@ -23,6 +33,7 @@
             fileset = nixpkgs.lib.fileset.unions [
               ./plugins
               ./programs/buzz-plugins
+              ./programs/common
               ./settings.example.json
             ];
           };
@@ -58,10 +69,24 @@
       packages = eachSystem (pkgs: {
         buzz-plugins = program pkgs;
 
+        buzz-gomodel = pkgs.rustPlatform.buildRustPackage {
+          pname = "buzz-gomodel";
+          version = "0.1.0";
+          src = programSource ./programs/buzz-gomodel;
+          sourceRoot = "source/buzz-gomodel";
+          cargoLock.lockFile = ./programs/buzz-gomodel/Cargo.lock;
+          nativeCheckInputs = [ pkgs.cacert ];
+          meta = {
+            description = "Gives the gateway keys and the speech to the GoModel plugins";
+            license = nixpkgs.lib.licenses.mit;
+          };
+        };
+
         buzz-remote-hosted = pkgs.rustPlatform.buildRustPackage {
           pname = "buzz-remote-hosted";
           version = "0.1.0";
-          src = ./programs/buzz-remote-hosted;
+          src = programSource ./programs/buzz-remote-hosted;
+          sourceRoot = "source/buzz-remote-hosted";
           cargoLock.lockFile = ./programs/buzz-remote-hosted/Cargo.lock;
           nativeCheckInputs = [ pkgs.cacert ];
           # A separate Nostr program verifies the signature in the tests.
@@ -78,7 +103,11 @@
         # All checks in one build.
         default = pkgs.linkFarm "buzz-plugins-checks" {
           inherit tests privacy render;
-          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) buzz-plugins buzz-remote-hosted;
+          inherit (self.packages.${pkgs.stdenv.hostPlatform.system})
+            buzz-gomodel
+            buzz-plugins
+            buzz-remote-hosted
+            ;
         };
 
         tests =

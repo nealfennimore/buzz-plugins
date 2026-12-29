@@ -10,7 +10,7 @@ Some of these plugins need services that this repository does not contain and th
 |---|---|---|---|
 | `gomodel-decisions` | Answers the decisions of Buzz with a decision model | A GoModel gateway with the endpoint `/v1/systemone` | Yes, with your own gateway |
 | `gomodel-dictation` | Records speech and inserts the transcript into the draft | A GoModel gateway with the endpoint `/v1/audio/transcriptions` | Yes, with your own gateway |
-| `gomodel-read-aloud` | Reads messages aloud, and reads new mentions of the operator automatically | A GoModel gateway and a speech command | Yes, but you must write the speech command |
+| `gomodel-read-aloud` | Reads messages aloud, and reads new mentions of the operator automatically | A GoModel gateway with the endpoints `/v1/audio/speech` and `/v1/systemone` | Yes, with your own gateway |
 | `hosted-agents` | Runs agents on a remote host as hosted agents, and shows their attention queues | The hosted API | No, the API is not public |
 | `builds` | Shows the Nix builds that run on a builder | The hosted API, view `builds` | No, the API is not public |
 | `deployments` | Shows the deployments of a deployment pipeline | The hosted API, view `deployments` | No, the API is not public |
@@ -74,6 +74,9 @@ GitHub Actions builds the programs for Windows, Linux and macOS:
 |---|---|
 | `buzz-plugins` | Writes your settings into the plugins |
 | `buzz-remote-hosted` | Signs the requests to the hosted API |
+| `buzz-gomodel-key` | Prints the gateway key for `gomodel-decisions` and `gomodel-read-aloud` |
+| `buzz-gomodel-dictation-key` | Prints the gateway key for `gomodel-dictation` |
+| `buzz-gomodel-speak` | Makes the speech for `gomodel-read-aloud` |
 
 To install the programs:
 
@@ -97,6 +100,8 @@ A plugin needs only the settings that name it.
 | `gatewayKeyCommand` | The name of the program that prints the gateway key | `gomodel-decisions`, `gomodel-read-aloud` |
 | `dictationKeyCommand` | The name of the program that prints the gateway key for dictation | `gomodel-dictation` |
 | `speechCommand` | The name of the program that makes speech | `gomodel-read-aloud` |
+| `speechModel` | The name of the speech model on the gateway | The program `buzz-gomodel-speak` |
+| `voices` | An object with the voice of each author | The program `buzz-gomodel-speak` |
 | `communityHost` | The host name of the relay that the hosted agents use | `hosted-agents` |
 | `agentTypeId` | The ID of the agent type, and the end of the plugin ID | `hosted-agents` |
 | `agentTypeTitle` | The title of the agent type | `hosted-agents` |
@@ -104,6 +109,15 @@ A plugin needs only the settings that name it.
 | `operatorName` | Your name, as people write it in messages and in the ledger | `gomodel-read-aloud`, `my-tasks` |
 | `decisionField` | The field of a ledger task that is `true` if the task needs a decision from you | `my-tasks` |
 | `defaultRepository` | The repository that the page shows first | `ledger` |
+
+In `voices`, the name `default` has the voice for all authors. To give an author a different voice, add the Nostr public key of the author as 64 lowercase hex characters:
+
+```json
+"voices": {
+  "default": "voice-name",
+  "<public key>": "other-voice"
+}
+```
 
 A key of the gateway is not a setting. Do not put a key in the settings file.
 
@@ -125,6 +139,38 @@ Buzz starts each command from `PATH`, with a limit of five seconds for a host co
 | 14 | The audio is larger than 2 MiB |
 | 15 | The gateway returned invalid audio |
 | 16 | The command rejected the text |
+| 17 | The settings of the speech command are missing or invalid |
+
+### The programs for a GoModel gateway
+
+`buzz-gomodel-key`, `buzz-gomodel-dictation-key` and `buzz-gomodel-speak` do these jobs. Each program has its own gateway key, so you can give each key access to only the models that it needs:
+
+| Program | Models that its key needs |
+|---|---|
+| `buzz-gomodel-key` | `decisionModel` |
+| `buzz-gomodel-dictation-key` | `transcriptionModel` |
+| `buzz-gomodel-speak` | `speechModel` |
+
+To set up the programs:
+
+1. [Install the programs](#the-programs).
+2. In `settings.json`, set `gatewayKeyCommand`, `dictationKeyCommand` and `speechCommand` to the names of the programs.
+3. Set `gatewayOrigin`, `speechModel` and `voices`.
+4. Enter the key of each program that you use. The terminal does not show the key:
+
+   ```sh
+   buzz-gomodel-key --set-key
+   buzz-gomodel-dictation-key --set-key
+   buzz-gomodel-speak --set-key
+   ```
+
+5. Run `buzz-plugins`, and install or update the plugins.
+
+Windows keeps each key in the Credential Manager. Linux and macOS keep it in `~/.config/<program>/key`, which only you can read. To delete a key, run the program with `--remove-key`.
+
+`buzz-gomodel-speak` reads `~/.config/buzz-plugins/settings.json` each time that it runs. It does not know a different file that you gave to `buzz-plugins --settings`.
+
+To test the speech without Buzz, run `echo hello | buzz-gomodel-speak`. It prints the audio as base64, or the reason of the failure.
 
 ## The hosted API
 

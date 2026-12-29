@@ -5,7 +5,7 @@ Buzz Desktop sends audio to GoModel as you speak. The plugin shows interim text 
 ## Set up
 
 1. Render and install the plugin as the [README](../README.md#install-a-plugin) shows.
-2. If you use a key command, put it on the `PATH` of Buzz Desktop.
+2. If you use a key command, put it on the `PATH` of Buzz Desktop. This repository has [a program for it](../README.md#the-programs-for-a-gomodel-gateway).
 3. Restart Buzz Desktop.
 4. Open **GoModel dictation** in Settings.
 5. If you use a key command, check that Settings shows **Managed key available**.

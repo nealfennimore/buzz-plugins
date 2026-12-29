@@ -5,6 +5,10 @@
   "gatewayOrigin": "https://gateway.example.org",
   "decisionModel": "decision-model",
   "transcriptionModel": "transcription-model",
+  "speechModel": "speech-model",
+  "voices": {
+    "default": "voice-name"
+  },
   "gatewayKeyCommand": "gateway-key",
   "dictationKeyCommand": "gateway-dictation-key",
   "speechCommand": "gateway-speak",
