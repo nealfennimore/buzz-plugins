@@ -22,22 +22,32 @@ The six plugins with "No" are here as examples. [The hosted API](#the-hosted-api
 
 ## Install a plugin
 
-Buzz has no storage for the settings of a plugin. A script thus writes your settings into the plugin files before you install them. The script needs Node.js 24.
+Buzz has no storage for the settings of a plugin. The program `buzz-plugins` thus writes your settings into the plugin files before you install them. The program contains the plugins, so you need no copy of this repository.
 
-1. Copy `settings.example.json` to a file outside this repository.
-2. Change the values in your file. [Settings](#settings) explains each one.
-3. Run the script with the names of the plugins that you want:
+1. [Install the programs](#the-programs).
+2. Run `buzz-plugins --init`. It writes the file `~/.config/buzz-plugins/settings.json` with example values. On Windows, `~` is your user folder.
+3. Change the values in the file. [Settings](#settings) explains each one.
+4. Run the program with the names of the plugins that you want:
 
    ```sh
-   node render.mjs --settings my-settings.json --out rendered gomodel-decisions gomodel-dictation
+   buzz-plugins gomodel-decisions gomodel-dictation
    ```
 
-4. In Buzz Desktop, open **Settings → Plugins → Manage plugins**.
-5. Select **Add**, then **Browse** under **Add from folder**.
-6. Select the folder of one plugin in `rendered`.
-7. Review the host access, then select **Install plugin**.
+5. In Buzz Desktop, open **Settings → Plugins → Manage plugins**.
+6. Select **Add**, then **Browse** under **Add from folder**.
+7. Select the folder of one plugin in `~/.config/buzz-plugins/plugins`.
+8. Review the host access, then select **Install plugin**.
 
-If a setting is absent, the script lists it and writes no file. If you install a plugin from `plugins/` without the script, it shows the names of its missing settings. It then runs no command and sends no request.
+If you change a setting or install a new version of the program:
+
+1. Run `buzz-plugins` again with the same plugin names.
+2. In **Manage plugins**, select **Update** for each plugin.
+
+If you change `namespace` or `agentTypeId`, the plugin gets a new ID. Buzz does not update such a plugin. Delete the plugin in Buzz, then add it again.
+
+If a setting is absent, the program lists it and writes no file. It does not write into a plugin folder that has other content. `buzz-plugins --help` shows the options for a different settings file and a different folder.
+
+If you install a plugin from `plugins/` of this repository, it shows the names of its missing settings. It then runs no command and sends no request.
 
 Do not select a folder that is a symbolic link. Buzz refuses it. Buzz also records the real path of the folder, so do not select a folder in the Nix store.
 
@@ -52,6 +62,25 @@ inputs.buzz-plugins.lib.render {
 ```
 
 The result has one folder for each plugin. Copy it to a permanent folder before you install a plugin from it.
+
+## The programs
+
+GitHub Actions builds the programs for Windows, Linux and macOS:
+
+- A release has one zip file for each system, and `SHA256SUMS`. To make a release, push a tag that starts with `v`.
+- Each run of the workflow **Programs** keeps the zip files as artifacts. You must sign in to GitHub to download an artifact.
+
+| Program | What it does |
+|---|---|
+| `buzz-plugins` | Writes your settings into the plugins |
+| `buzz-remote-hosted` | Signs the requests to the hosted API |
+
+To install the programs:
+
+1. Download the zip file for your system.
+2. Extract the programs into a folder that is in `PATH`.
+
+The programs have no code signature, so Windows or macOS can show a warning. Compare the SHA-256 of the zip file with `SHA256SUMS` before you permit them.
 
 ## Settings
 
@@ -112,23 +141,14 @@ The tests in `tests/` show the fields of each answer. `ledger` and `my-tasks` do
 
 `programs/buzz-remote-hosted` is a program for `hostedCommand`. It signs each request with [NIP-98](https://github.com/nostr-protocol/nips/blob/master/98.md) and sends the `body` with `POST` to `<service>/hosted/<operation>`. Your service must check the signature, the address, the hash of the body, and the public key.
 
-GitHub Actions builds it for Windows, Linux and macOS:
+To set up the program:
 
-- A release has a file for each system, and `SHA256SUMS`. To make a release, push a tag that starts with `v`.
-- Each run of the workflow **Programs** keeps the files as artifacts. You must sign in to GitHub to download an artifact.
-
-To install the program:
-
-1. Download the file for your system.
-2. Change its name to `buzz-remote-hosted`, or to `buzz-remote-hosted.exe` on Windows.
-3. Put it in a folder that is in `PATH`. On Linux and macOS, make it executable.
-4. Run `buzz-remote-hosted --setup https://service.example`, with the address of your service. The program prints the public key of the computer.
-5. Permit that public key in your service.
-6. Set `hostedCommand` to `buzz-remote-hosted`, render the plugins, and restart Buzz.
+1. [Install the programs](#the-programs).
+2. Run `buzz-remote-hosted --setup https://service.example`, with the address of your service. The program prints the public key of the computer.
+3. Permit that public key in your service.
+4. Set `hostedCommand` to `buzz-remote-hosted`, run `buzz-plugins`, and install or update the plugins.
 
 Each computer has its own key. Windows keeps the key in the Credential Manager. Linux and macOS keep it in `~/.config/buzz-remote-hosted/client.json`, which only you can read. To change the address, run `--setup` again. The key stays the same. To delete the key, run `buzz-remote-hosted --remove-key`.
-
-The files have no code signature, so Windows or macOS can show a warning. Compare the SHA-256 of the file with `SHA256SUMS` before you permit it.
 
 ## Notes for each plugin
 
@@ -137,7 +157,7 @@ The files have no code signature, so Windows or macOS can show a warning. Compar
 
 ## Development
 
-Run the tests:
+Run the tests. They build `buzz-plugins` with Cargo, or use the program that the variable `BUZZ_PLUGINS` names:
 
 ```sh
 node --test tests/*.test.mjs

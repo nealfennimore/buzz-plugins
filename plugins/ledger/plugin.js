@@ -1,4 +1,4 @@
-// BEGIN SETTINGS. render.mjs writes the values into this block.
+// BEGIN SETTINGS. The program buzz-plugins writes the values into this block.
 const SETTINGS = {
   hostedCommand: "",
   hostLabel: "",
@@ -7,7 +7,7 @@ const SETTINGS = {
 // END SETTINGS
 const MISSING = Object.keys(SETTINGS).filter((name) => !SETTINGS[name]);
 const MISSING_TEXT = `This plugin has no value for: ${MISSING.join(", ")}. ` +
-  "Run render.mjs with your settings file, then install the rendered folder.";
+  "Run buzz-plugins with your settings file, then install the folder that it writes.";
 
 const STATE_ORDER = ["claimed", "waiting", "ready", "blocked", "draft"];
 const STALE_SECS = 2 * 60 * 60;

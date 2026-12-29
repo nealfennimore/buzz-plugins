@@ -12,6 +12,28 @@
         "aarch64-darwin"
       ];
       eachSystem = make: nixpkgs.lib.genAttrs systems (system: make nixpkgs.legacyPackages.${system});
+      # The program that contains the plugins and writes the settings into them.
+      program =
+        pkgs:
+        pkgs.rustPlatform.buildRustPackage {
+          pname = "buzz-plugins";
+          version = "0.1.0";
+          src = nixpkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = nixpkgs.lib.fileset.unions [
+              ./plugins
+              ./programs/buzz-plugins
+              ./settings.example.json
+            ];
+          };
+          sourceRoot = "source/programs/buzz-plugins";
+          cargoLock.lockFile = ./programs/buzz-plugins/Cargo.lock;
+          meta = {
+            description = "Writes the settings of one installation into the plugins";
+            license = nixpkgs.lib.licenses.mit;
+            mainProgram = "buzz-plugins";
+          };
+        };
     in
     {
       # One folder for each plugin, with the settings in it. `plugins` is a
@@ -24,16 +46,18 @@
         }:
         pkgs.runCommand "buzz-plugins"
           {
-            nativeBuildInputs = [ pkgs.nodejs ];
+            nativeBuildInputs = [ (program pkgs) ];
             settings = builtins.toJSON settings;
             passAsFile = [ "settings" ];
           }
           ''
-            node ${self}/render.mjs --settings "$settingsPath" --out "$out" ${nixpkgs.lib.escapeShellArgs plugins}
+            buzz-plugins --settings "$settingsPath" --out "$out" ${nixpkgs.lib.escapeShellArgs plugins}
           '';
 
       # The programs in `programs/`. GitHub Actions builds them for each system.
       packages = eachSystem (pkgs: {
+        buzz-plugins = program pkgs;
+
         buzz-remote-hosted = pkgs.rustPlatform.buildRustPackage {
           pname = "buzz-remote-hosted";
           version = "0.1.0";
@@ -54,7 +78,7 @@
         # All checks in one build.
         default = pkgs.linkFarm "buzz-plugins-checks" {
           inherit tests privacy render;
-          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) buzz-remote-hosted;
+          inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) buzz-plugins buzz-remote-hosted;
         };
 
         tests =
@@ -67,7 +91,7 @@
             }
             ''
               cd ${self}
-              node --test tests/*.test.mjs
+              BUZZ_PLUGINS=${nixpkgs.lib.getExe (program pkgs)} node --test tests/*.test.mjs
               touch "$out"
             '';
 

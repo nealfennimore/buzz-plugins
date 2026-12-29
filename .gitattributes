@@ -1,0 +1,2 @@
+# A program contains the text of the plugins. Windows must not change its line ends.
+* text=auto eol=lf

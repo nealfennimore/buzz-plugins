@@ -2,6 +2,12 @@ authored
 claude
 co
 differs
+dollar
+executable
+exist
 installations
+lacks
+manifests
 reviewed
 scanner
+workspace

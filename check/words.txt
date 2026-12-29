@@ -33,6 +33,7 @@
 1f1f21
 1px
 1s
+202e
 20h20
 28rem
 2c2c2f
@@ -65,6 +66,7 @@
 6v12
 7px
 7v10
+7z
 8a8a90
 8h5
 8h8m
@@ -161,6 +163,7 @@ apply
 approve
 apps
 apt
+archive
 are
 arg
 args
@@ -384,6 +387,7 @@ codes
 col
 collapse
 collect
+collections
 collector
 collects
 color
@@ -485,6 +489,7 @@ deadbeef
 deadline
 deal
 dealings
+debug
 decide
 decided
 decision
@@ -492,6 +497,7 @@ decisions
 decode
 decoder
 decodes
+decompress
 decoration
 deep
 default
@@ -519,6 +525,7 @@ deployments
 deps
 depth
 derivation
+derive
 describes
 description
 desktop
@@ -565,7 +572,6 @@ docs
 document
 documentation
 does
-dollar
 domain
 done
 dot
@@ -590,12 +596,16 @@ dyn
 e0a030
 e4e4e7
 e5f6a7b8
+e9
 each
+earlier
 early
 echo
 edit
 editing
 edition
+editor
+editors
 effect
 effects
 efmt
@@ -633,7 +643,9 @@ entity
 entries
 entry
 env
+eol
 epoch
+eprintln
 eq
 equal
 err
@@ -656,8 +668,6 @@ examples
 exceeds
 exe
 exec
-executable
-exist
 existing
 exists
 exit
@@ -669,11 +679,14 @@ expects
 explains
 explicit
 export
+expr
 express
 ext
+extend
 extends
 extension
 external
+extract
 f0
 f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9
 facade
@@ -693,15 +706,18 @@ fatal
 feature
 features
 feed
+feff
 fence
 fetch
 fewer
+fi
 field
 fields
 fifty
 file
 filename
 files
+fileset
 fill
 filter
 filters
@@ -781,6 +797,7 @@ gets
 gh
 gi
 git
+gitattributes
 github
 gitignore
 gitleaks
@@ -832,6 +849,7 @@ hear
 height
 held
 hello
+help
 helper
 here
 hereby
@@ -963,7 +981,6 @@ known
 kokoro
 label
 labels
-lacks
 lane
 lang
 large
@@ -988,6 +1005,7 @@ letter
 letters
 level
 levels
+lf
 li
 liability
 liable
@@ -1055,6 +1073,7 @@ m9
 mac
 machine
 macos
+macro
 made
 main
 make
@@ -1063,7 +1082,6 @@ manage
 managed
 manager
 manifest
-manifests
 manual
 many
 map
@@ -1112,6 +1130,7 @@ microphone
 microtask
 middle
 min
+mine
 minimal
 minimum
 minute
@@ -1269,6 +1288,7 @@ overlap
 override
 oversized
 own
+owned
 owner
 owners
 package
@@ -1370,6 +1390,7 @@ prepare
 prepared
 prepares
 preparing
+preserve
 preserves
 prevent
 preview
@@ -1378,6 +1399,7 @@ primary
 print
 printable
 printed
+println
 prints
 privacy
 private
@@ -1477,6 +1499,7 @@ refuse
 refused
 refuses
 reg
+regex
 register
 registered
 registers
@@ -1932,6 +1955,7 @@ under
 underline
 unexpected
 unicode
+unions
 unit
 unix
 unknown
@@ -1958,6 +1982,7 @@ use
 used
 user
 username
+userprofile
 users
 uses
 usize
@@ -1980,6 +2005,7 @@ valid
 value
 values
 var
+variable
 vec
 vector
 verdict
@@ -2054,7 +2080,6 @@ workflows
 working
 worklet
 works
-workspace
 would
 wrap
 write
@@ -2077,5 +2102,6 @@ your
 z0
 za
 zero
+zip
 zor
 zyxwvsrqpnmlkjihgfdcba9876543210

@@ -23,6 +23,7 @@
     "actions/upload-artifact"
   ],
   "packages": [
+    "buzz-plugins",
     "buzz-remote-hosted"
   ],
   "lines": {
