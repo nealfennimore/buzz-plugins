@@ -1,242 +1,205 @@
-// Check of the restart store of the hosted-agents plugin. The driver imports the
-// plugin module and drives createRestarts with a fake host call. Each reply
-// is delivered by the test, so a delayed reply, a remount, and a second click
-// happen in the order that the test chooses. The clock is fake, so a wait
-// ends at the deadline without real time.
+// Checks of the plugin hosted-agents. The driver loads the plugin the way
+// Buzz Desktop does: it imports the module and calls apply(ctx) with the
+// host API (react, host.runCommand, agents). The fake host command returns
+// the answer of the next request, and the check asserts on each request.
 
 import assert from "node:assert/strict";
-import { rendered } from "./rendered.mjs";
+import { test } from "node:test";
+import { rendered, settings } from "./rendered.mjs";
 
-const { createRestarts } = await rendered("hosted-agents");
+const { apply } = await rendered("hosted-agents");
 
+const COMMUNITY = `wss://${settings.communityHost}`;
 const PUBKEY = "a".repeat(64);
-const flush = () => new Promise((resolve) => setImmediate(resolve));
+const PICTURE = "https://example.org/picture";
 
-// A host call whose replies the test delivers. Each call is recorded with
-// its body, so the test can count restart requests and waits.
-function fakeHost() {
-  const pending = [];
-  const log = [];
-  let inFlight = 0;
-  let maxInFlight = 0;
-  const call = (op, body) => new Promise((resolve, reject) => {
-    inFlight += 1;
-    maxInFlight = Math.max(maxInFlight, inFlight);
-    const entry = {
-      op,
-      body,
-      answer(value) { inFlight -= 1; resolve(value); },
-      fail(err) { inFlight -= 1; reject(err); },
-    };
-    log.push(entry);
-    pending.push(entry);
-  });
+function createElement(type, props, ...children) {
   return {
-    call,
-    pending,
-    get maxInFlight() { return maxInFlight; },
-    restartStarts: () => log.filter((c) => c.op === "restart" && !("marker" in c.body)),
+    type,
+    props: props ?? {},
+    children: children.flat().filter((child) => child != null && child !== false),
   };
 }
 
-function httpError(status, message) {
-  return Object.assign(new Error(message), { status });
+function nodes(node, type) {
+  if (!node || typeof node === "string") return [];
+  return [...(node.type === type ? [node] : []), ...node.children.flatMap((child) => nodes(child, type))];
 }
 
-// A clock that moves only when the store sleeps.
-function fakeClock() {
-  let time = 0;
-  return {
-    now: () => time,
-    sleep: async (ms) => { time += ms; },
-    get time() { return time; },
-  };
+function textOf(node) {
+  if (typeof node === "string") return node;
+  return (node.children ?? []).map(textOf).join("");
 }
 
-function newStore(host, clock, options = {}) {
-  return createRestarts(host.call, {
-    pollMs: 2000,
-    waitMs: 60000,
-    now: clock.now,
-    sleep: clock.sleep,
-    ...options,
+const flush = async () => {
+  for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+// Loads the plugin with a fake host command. Each answer is the object of
+// the next call, or a string, or an Error to reject with.
+function load(answers) {
+  const calls = [];
+  const state = [];
+  let cursor = 0;
+  let effects = [];
+  let type = null;
+  let turn = 0;
+
+  apply({
+    react: {
+      createElement,
+      Fragment: "Fragment",
+      useState(initial) {
+        const index = cursor++;
+        if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial;
+        return [state[index], (value) => {
+          state[index] = typeof value === "function" ? value(state[index]) : value;
+        }];
+      },
+      useEffect: (callback) => { effects.push(callback); },
+    },
+    host: {
+      async runCommand(command, input) {
+        assert.equal(command, "hosted");
+        const request = JSON.parse(input);
+        calls.push(request);
+        const output = answers[Math.min(turn, answers.length - 1)];
+        turn += 1;
+        return typeof output === "string" ? output : JSON.stringify(output);
+      },
+    },
+    pages: { register: (definition) => { assert.fail(`the rendered plugin registered a page: ${definition.id}`); } },
+    agents: { register: (definition) => { type = definition; } },
   });
-}
 
-// Delivers one reply to the oldest pending call and lets the store run on.
-async function reply(host, value) {
-  const next = host.pending.shift();
-  assert.ok(next, "a call was expected");
-  next.answer(value);
-  await flush();
-  return next;
-}
+  assert.ok(type, "the plugin registers one agent type");
 
-async function replyError(host, err) {
-  const next = host.pending.shift();
-  assert.ok(next, "a call was expected");
-  next.fail(err);
-  await flush();
-  return next;
-}
-
-const cases = [];
-const test = (name, fn) => cases.push([name, fn]);
-
-test("a second click before the first reply sends no second restart", async () => {
-  const host = fakeHost();
-  const clock = fakeClock();
-  const store = newStore(host, clock);
-  store.start(PUBKEY);
-  assert.equal(store.current(PUBKEY).phase, "starting", "the entry is reserved before the first await");
-  store.start(PUBKEY);
-  store.start(PUBKEY);
-  assert.equal(host.restartStarts().length, 1, "only one restart request");
-});
-
-test("a reserved entry is disabled, and a remount sees the same reservation", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  const seen = [];
-  const stop = store.subscribe(PUBKEY, (snap) => seen.push(snap.phase));
-  stop();
-  const late = [];
-  store.subscribe(PUBKEY, (snap) => late.push(snap.phase));
-  assert.deepEqual(late, ["starting"]);
-});
-
-test("a transient 500 during the wait is retried until confirmed", async () => {
-  const host = fakeHost();
-  const clock = fakeClock();
-  const store = newStore(host, clock);
-  store.start(PUBKEY);
-  await reply(host, { ok: true, id: "x", marker: "100", state: "restarting", confirmed: false });
-  assert.equal(store.current(PUBKEY).phase, "waiting");
-  await replyError(host, httpError(500, "unit_state failed"));
-  assert.equal(store.current(PUBKEY).phase, "waiting", "a 500 keeps the wait open");
-  assert.match(store.current(PUBKEY).note, /unit_state failed/);
-  await reply(host, { ok: true, marker: "100", state: "active", confirmed: false });
-  await reply(host, { ok: true, marker: "250", state: "active", confirmed: true });
-  assert.equal(store.current(PUBKEY).phase, "done");
-  assert.equal(store.current(PUBKEY).note, "");
-});
-
-test("a 502 and a call with no answer are retried too", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  await reply(host, { ok: true, marker: "100", state: "activating", confirmed: false });
-  await replyError(host, httpError(502, "daemon did not answer"));
-  assert.equal(store.current(PUBKEY).phase, "waiting");
-  await replyError(host, new Error("network down"));
-  assert.equal(store.current(PUBKEY).phase, "waiting");
-  await reply(host, { ok: true, marker: "300", state: "active", confirmed: true });
-  assert.equal(store.current(PUBKEY).phase, "done");
-});
-
-test("a 4xx refusal of the proxy ends the wait with its text", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  await reply(host, { ok: true, marker: "100", state: "active", confirmed: false });
-  await replyError(host, httpError(404, "no agent of the caller has this pubkey"));
-  assert.equal(store.current(PUBKEY).phase, "done");
-  assert.match(store.current(PUBKEY).note, /no agent of the caller/);
-});
-
-test("a remounted card gets the success update", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  const first = [];
-  const stopFirst = store.subscribe(PUBKEY, (snap) => first.push(snap.phase));
-  await reply(host, { ok: true, marker: "100", state: "restarting", confirmed: false });
-  stopFirst();
-  const second = [];
-  store.subscribe(PUBKEY, (snap) => second.push(snap.phase));
-  await reply(host, { ok: true, marker: "250", state: "active", confirmed: true });
-  assert.equal(second.at(-1), "done", `the new card saw ${JSON.stringify(second)}`);
-  assert.equal(first.at(-1), "waiting", "the old card stopped at its last update");
-});
-
-test("a remount during the wait starts no second loop", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  await reply(host, { ok: true, marker: "100", state: "restarting", confirmed: false });
-  store.subscribe(PUBKEY, () => {});
-  store.subscribe(PUBKEY, () => {});
-  assert.equal(host.pending.length, 1, "one wait call is in flight");
-  assert.equal(host.maxInFlight, 1);
-  await reply(host, { ok: true, marker: "250", state: "active", confirmed: true });
-  assert.equal(host.maxInFlight, 1);
-});
-
-test("a lost start reply reports an unknown outcome, not a refusal", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  await replyError(host, new Error("network down"));
-  assert.equal(host.restartStarts().length, 1, "no second restart");
-  assert.match(store.current(PUBKEY).note, /outcome is unknown/);
-  assert.doesNotMatch(store.current(PUBKEY).note, /not started/);
-});
-
-test("a start answer with no marker reports an unknown outcome", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  await reply(host, { ok: true, id: "x", confirmed: false });
-  assert.equal(host.restartStarts().length, 1, "no second restart");
-  assert.match(store.current(PUBKEY).note, /outcome is unknown/);
-  assert.doesNotMatch(store.current(PUBKEY).note, /not started/);
-});
-
-test("a 4xx refusal of the start call reports that nothing was restarted", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  await replyError(host, httpError(404, "no agent of the caller has this pubkey"));
-  assert.match(store.current(PUBKEY).note, /not started/);
-});
-
-test("a 500 on the restart call is not retried, and the outcome is unknown", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  await replyError(host, httpError(500, "failed to restart"));
-  assert.equal(host.restartStarts().length, 1, "no second restart");
-  assert.equal(store.current(PUBKEY).phase, "done");
-  assert.match(store.current(PUBKEY).note, /outcome is unknown/);
-});
-
-test("the wait ends at the deadline with the last unit state", async () => {
-  const host = fakeHost();
-  const clock = fakeClock();
-  const store = newStore(host, clock);
-  store.start(PUBKEY);
-  await reply(host, { ok: true, marker: "100", state: "restarting", confirmed: false });
-  while (store.current(PUBKEY).phase === "waiting") {
-    await reply(host, { ok: true, marker: "100", state: "activating", confirmed: false });
+  function create(config = { setup: "" }) {
+    cursor = 0;
+    effects = [];
+    const tree = type.Create({ config, onChange: () => {}, disabled: false, onReadyChange: () => {} });
+    const run = () => effects.map((effect) => effect());
+    return { tree, run };
   }
-  assert.equal(store.current(PUBKEY).phase, "done");
-  assert.match(store.current(PUBKEY).note, /not confirmed\. Last unit state: activating/);
-  assert.ok(clock.time >= 60000, `waited until the deadline, at ${clock.time}`);
-});
 
-test("a confirmation needs the active state, not only a new marker", async () => {
-  const host = fakeHost();
-  const store = newStore(host, fakeClock());
-  store.start(PUBKEY);
-  await reply(host, { ok: true, marker: "100", state: "restarting", confirmed: false });
-  await reply(host, { ok: true, marker: "300", state: "activating", confirmed: false });
-  assert.equal(store.current(PUBKEY).phase, "waiting");
-  assert.equal(store.current(PUBKEY).state, "activating");
-});
-
-for (const [name, fn] of cases) {
-  await fn();
-  console.log(`ok - ${name}`);
+  return { calls, type, create };
 }
-console.log(`ok - ${cases.length} cases`);
+
+const provisionArgs = (changes = {}) => ({
+  name: "builder",
+  picture: PICTURE,
+  community: COMMUNITY,
+  config: { setup: "solo", request: "request-1" },
+  signal: undefined,
+  ...changes,
+});
+
+test("the agent type reads the setups and shows them", async () => {
+  const plugin = load([{ ok: true, setups: ["solo", "second"] }]);
+  const first = plugin.create();
+  assert.deepEqual(plugin.calls, [], "the call starts in the effect");
+  assert.match(textOf(first.tree), /Reading the setups on the agent host/);
+
+  first.run();
+  await flush();
+  assert.deepEqual(plugin.calls, [{ op: "setups", body: {} }]);
+  const select = nodes(plugin.create().tree, "select")[0];
+  assert.deepEqual(select.children.map(textOf), ["Choose a setup", "solo", "second"]);
+});
+
+test("a failed setups request shows the error", async () => {
+  const plugin = load([{ ok: false, error: "service down", status: 500 }]);
+  plugin.create().run();
+  await flush();
+  assert.deepEqual(
+    nodes(plugin.create().tree, "p").map(textOf),
+    ["the agent host: service down"],
+  );
+});
+
+test("provision sends the setup, the request, the name and the picture", async () => {
+  const plugin = load([{ ok: true, pubkey: PUBKEY }]);
+  const result = await plugin.type.remote.provision(provisionArgs());
+  assert.deepEqual(plugin.calls, [{
+    op: "provision",
+    body: { setup: "solo", request: "request-1", name: "builder", picture: PICTURE },
+  }]);
+  assert.deepEqual(result, { pubkey: PUBKEY, picture: PICTURE });
+});
+
+test("provision refuses an empty setup and another community before it calls the host", async () => {
+  const plugin = load([{ ok: true, pubkey: PUBKEY }]);
+  await assert.rejects(
+    () => plugin.type.remote.provision(provisionArgs({ config: { setup: "", request: "request-1" } })),
+    /Choose a setup on the agent host/,
+  );
+  await assert.rejects(
+    () => plugin.type.remote.provision(provisionArgs({ community: "wss://other.example" })),
+    /agent host agents connect only to relay\.example/,
+  );
+  assert.deepEqual(plugin.calls, []);
+});
+
+test("activate sends the pubkey, the name, the auth and the picture from provision", async () => {
+  const plugin = load([{ ok: true, pubkey: PUBKEY }, { ok: true }]);
+  await plugin.type.remote.provision(provisionArgs());
+  await plugin.type.remote.activate({
+    pubkey: PUBKEY, name: "builder", community: COMMUNITY, auth: { event: "signed" },
+  });
+  assert.deepEqual(plugin.calls[1], {
+    op: "activate",
+    body: { pubkey: PUBKEY, name: "builder", picture: PICTURE, auth: { event: "signed" } },
+  });
+});
+
+test("activate without a picture from provision sends none", async () => {
+  const plugin = load([{ ok: true, pubkey: PUBKEY }, { ok: true }]);
+  await plugin.type.remote.provision(provisionArgs({ picture: null }));
+  await plugin.type.remote.activate({ pubkey: PUBKEY, name: "builder", community: COMMUNITY });
+  assert.deepEqual(plugin.calls[1], {
+    op: "activate",
+    body: { pubkey: PUBKEY, name: "builder" },
+  });
+});
+
+test("profile sends the name and the picture", async () => {
+  const plugin = load([{ ok: true }]);
+  await plugin.type.remote.profile({ pubkey: PUBKEY, name: "builder", picture: PICTURE, community: COMMUNITY });
+  assert.deepEqual(plugin.calls, [{
+    op: "profile",
+    body: { pubkey: PUBKEY, name: "builder", picture: PICTURE },
+  }]);
+});
+
+test("remove sends the pubkey", async () => {
+  const plugin = load([{ ok: true }]);
+  await plugin.type.remote.remove({ pubkey: PUBKEY });
+  assert.deepEqual(plugin.calls, [{ op: "remove", body: { pubkey: PUBKEY } }]);
+});
+
+test("a refusal of the host command reaches the caller with its status", async () => {
+  const plugin = load([{ ok: false, error: "no agent of the caller has this pubkey", status: 404 }]);
+  await assert.rejects(
+    () => plugin.type.remote.remove({ pubkey: PUBKEY }),
+    (err) => err.message === "no agent of the caller has this pubkey" && err.status === 404,
+  );
+});
+
+test("a host command with no JSON reports the output", async () => {
+  const plugin = load(["not json"]);
+  await assert.rejects(
+    () => plugin.type.remote.remove({ pubkey: PUBKEY }),
+    /hosted-agents-client answered with no JSON: not json/,
+  );
+});
+
+test("the default config has an empty setup and a new request ID", () => {
+  const plugin = load([{ ok: true }]);
+  const config = plugin.type.defaults().config;
+  assert.equal(config.setup, "");
+  assert.match(config.request, /^[0-9a-f-]{36}$/);
+  assert.notEqual(plugin.type.defaults().config.request, config.request);
+  assert.equal(plugin.type.summary({ config: { setup: "solo" } }), "agent-host · solo");
+  assert.equal(plugin.type.summary({}), "agent-host");
+});
+

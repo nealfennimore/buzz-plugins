@@ -46,7 +46,7 @@ fn uses_the_settings_of_the_user() {
     passes(&home, &["--init"]);
     assert!(error(&home, &["--init"]).contains("exists"));
     passes(&home, &[]);
-    assert_eq!(fs::read_dir(config.join("plugins")).unwrap().count(), 9);
+    assert_eq!(fs::read_dir(config.join("plugins")).unwrap().count(), 10);
     let manifest = config.join("plugins/gate/manifest.json");
     assert!(
         fs::read_to_string(&manifest)

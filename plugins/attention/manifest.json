@@ -1,0 +1,17 @@
+{
+  "id": "example.attention",
+  "name": "Attention",
+  "apiVersion": 1,
+  "description": "Read the attention queues of the hosted agents. Pause or resume an owner or an interest, and restart an agent.",
+  "host": {
+    "commands": [
+      {
+        "id": "hosted",
+        "program": "hosted-agents-client",
+        "args": [],
+        "maxInputBytes": 8192,
+        "maxOutputBytes": 1048576
+      }
+    ]
+  }
+}
