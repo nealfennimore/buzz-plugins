@@ -220,6 +220,8 @@ for (const [title, text, passes] of [
   ["passes on a package of the public registry", lock(), true],
   ["passes on a program of this repository", lock({ name: "buzz-remote-hosted", source: "" }), true],
   ["fails on a package of another registry", lock({ source: OTHER_REGISTRY })],
+  ["fails on a package name with a space", lock({ name: `${NEW_WORD} plugin` })],
+  ["fails on a package name that is an address", lock({ name: ADDRESS })],
   ["fails on a package with no source", lock({ source: "" })],
   ["fails on a package with no valid checksum", lock({ checksum: NEW_WORD })],
   ["fails on a program of this repository with a source", lock({ name: "buzz-remote-hosted", source: OTHER_REGISTRY })],
